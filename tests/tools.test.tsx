@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HINT, PANE, memoryStore } from './kit'
+import { PANE, memoryStore } from './kit'
 import type { Dollar, On } from './kit'
 
 // The engine's words for a no at the permission dialog.
@@ -44,11 +44,20 @@ const world = (
   return { clock }
 }
 
-const hintLine = async ($: Dollar) => {
-  const ui = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  const line = (await ui.find({ type: 'Text', text: /ctx/ }))?.text
+/** The pane's first Text that matches `text`, or undefined. */
+const paneText = async ($: Dollar, text: string | RegExp) => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const found = await ui.find({ type: 'Text', text })
   await ui.unmount()
-  return line
+  return found
+}
+
+/** The colors of every Text in the pane that reads `text`. */
+const paneColors = async ($: Dollar, text: string) => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const found = await ui.findAll({ type: 'Text', text })
+  await ui.unmount()
+  return found.map(t => t.props.color)
 }
 
 test('a refused call counts as refused, not as an error, and adds no time', async ($, on) => {
@@ -57,7 +66,6 @@ test('a refused call counts as refused, not as an error, and adds no time', asyn
   await $.tool.call({ tool: 'Bash', command: 'rm -rf /', tool_use_id: 'u1' })
   await $.tool.call({ tool: 'Read', file_path: '/a.ts', tool_use_id: 'u2' })
 
-  expect(await hintLine($)).toContain('2 tools (1 refused)')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /^2 calls · 3s/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^1 refused$/ })).toBeDefined()
@@ -70,14 +78,16 @@ test('a call that a permission rule refuses counts as refused, though the engine
   await $.tool.call({ tool: 'Bash', command: 'rm -rf /', tool_use_id: 'u1' })
   await $.tool.call({ tool: 'Read', file_path: '/a.ts', tool_use_id: 'u2' })
 
-  expect(await hintLine($)).toContain('2 tools (1 refused)')
+  expect(await paneText($, /^2 calls/)).toBeDefined()
+  expect(await paneText($, /^1 refused$/)).toBeDefined()
 })
 
 test('a tool error is still an error', async ($, on) => {
   world(on, { Bash: { result: 'exit 1', text: 'exit 1', isError: true } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'false', tool_use_id: 'u1' })
-  expect(await hintLine($)).toContain('1 tools (1 err)')
+  expect(await paneText($, /^1 calls/)).toBeDefined()
+  expect(await paneText($, /^1 failed$/)).toBeDefined()
 })
 
 test('a call put to a decider counts with no time, so the wait for approval is no tool time', async ($, on) => {
@@ -100,7 +110,8 @@ test('a no at the permission dialog counts as refused, not as failed', async ($,
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'git push --force', tool_use_id: 'u1' })
 
-  expect(await hintLine($)).toContain('1 tools (1 refused)')
+  expect(await paneText($, /^1 calls/)).toBeDefined()
+  expect(await paneText($, /^1 refused$/)).toBeDefined()
 })
 
 test('a background task is timed to its notification, which is no prompt of the person, and keeps the header Live while it runs', async ($, on) => {
@@ -131,7 +142,7 @@ test('a background task is timed to its notification, which is no prompt of the 
   expect(await done.find({ type: 'Text', text: /^1 prompt/ })).toBeDefined()
   expect(await done.find({ type: 'Text', text: /secret/ })).toBeUndefined()
   expect(await done.find({ type: 'Text', text: 'Live' })).toBeUndefined()
-  expect(await done.find({ type: 'Text', text: 'Working' })).toBeDefined()
+  expect(await done.find({ type: 'Text', text: 'Work time' })).toBeDefined()
   await done.unmount()
 })
 
@@ -202,11 +213,14 @@ test('a background task that a subagent starts is not timed, because its end goe
 test('the warnAt and alertAt options set when a meter turns amber and red', { options: { warnAt: 50, alertAt: 65 } }, async ($, on) => {
   world(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(await hintLine($)).toContain('■ ctx 70%')
+  expect(await paneColors($, '70%')).toContain('error')
 })
 
 test('with no options, 70% context is still green, because amber starts at 75%', async ($, on) => {
   world(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(await hintLine($)).toContain('● ctx 70%')
+  const colors = await paneColors($, '70%')
+  expect(colors.length).toBeGreaterThan(0)
+  expect(colors).not.toContain('error')
+  expect(colors).not.toContain('warning')
 })

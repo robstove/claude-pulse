@@ -1,7 +1,9 @@
 import type { SessionRateLimit } from 'claude-code'
 
-import type { RateStart } from '../../types'
-import { FONT, HEX, THEME, esc, fmtMs, fmtUsd, level, svg } from '../charts'
+import type { LimitReading } from '../../types'
+import { shownLimits } from '../account'
+import type { ShownLimit } from '../account'
+import { FONT, HEX, THEME, esc, fmtMs, labelColW, level, svg } from '../charts'
 import { dayKey } from '../ledger'
 import type { Section } from './ui'
 
@@ -12,6 +14,8 @@ const HOUR = 3_600_000
 const WINDOW_MS: Readonly<Record<string, number>> = { five_hour: 5 * HOUR, seven_day: 7 * 24 * HOUR }
 // The cells of a terminal Limits row before its bar.
 const LABEL = 8
+// A reading this old says so, because the fill may have moved since.
+const STALE_MS = 5 * 60_000
 
 type Pace = {
   kind: string
@@ -53,7 +57,7 @@ const clockOf = (kind: string, resetsInMs: number | null, now: number): { elapse
   return { elapsed: Math.min(1, Math.max(0, (now - start) / span)), ticks, startAt: start }
 }
 
-type DaySpend = { from: number; to: number; day: string; usd: number }
+type DaySpend = { from: number; to: number; usd: number }
 
 /** The spend of each local day of a 7-day window that has begun, placed between its day ticks. */
 const daySpends = (p: Pace, daily: Readonly<Record<string, number>>): DaySpend[] => {
@@ -66,10 +70,8 @@ const daySpends = (p: Pace, daily: Readonly<Record<string, number>>): DaySpend[]
     .slice(0, -1)
     .map((from, i) => ({ from, to: bounds[i + 1] ?? 1 }))
     .filter(s => s.from < elapsed)
-    .map(s => {
-      const day = dayKey(start + ((s.from + s.to) / 2) * span)
-      return { ...s, day, usd: daily[day] ?? 0 }
-    })
+    // The middle of the stretch names its day, since a stretch can start or end at a tick.
+    .map(s => ({ ...s, usd: daily[dayKey(start + ((s.from + s.to) / 2) * span)] ?? 0 }))
 }
 
 /** Points used past (+) or short of (-) an even spread across the window. */
@@ -82,7 +84,7 @@ const evenText = (p: Pace): string | null => {
   return n === 0 ? 'on even pace' : `${n} pts ${d > 0 ? 'over' : 'under'} even pace`
 }
 
-const paceOf = (l: SessionRateLimit, start: RateStart | undefined, now: number): Pace => {
+const paceOf = (l: SessionRateLimit, start: LimitReading | undefined, now: number): Pace => {
   const resetsAt = l.resetsAt ? Date.parse(l.resetsAt) : Number.NaN
   const resetsInMs = Number.isFinite(resetsAt) ? Math.max(0, resetsAt - now) : null
   const span = start ? now - start.at : 0
@@ -100,43 +102,29 @@ const paceOf = (l: SessionRateLimit, start: RateStart | undefined, now: number):
   }
 }
 
-const paceTitle = (p: Pace): string =>
-  `${p.label} window: ${p.pct}% used` +
-  (p.resetsInMs !== null ? `, resets in ${fmtMs(p.resetsInMs)}` : '') +
-  (p.perHour !== null ? `, +${p.perHour.toFixed(1)} points an hour this session` : ', pace shows after 10 minutes') +
-  (p.atResetPct !== null ? `, about ${Math.round(Math.min(p.atResetPct, 999))}% at reset if it holds` : '') +
-  (p.elapsed !== null ? `, ${Math.round(p.elapsed * 100)}% of the window gone, ${evenText(p)}` : '')
-
 /** Whole dollars from $10, so the window's total fits the percent column beside the bars. */
 const fmtTotal = (usd: number): string => (usd >= 10 ? `$${Math.round(usd)}` : `$${usd.toFixed(2)}`)
 
-/** Each day's spend on this machine as a column under its stretch of the 7-day bar, scaled to the largest day, with the total. */
+/** Each day's spend on this machine as a column under its stretch of the 7-day bar, scaled to the largest day, with the total.
+ * The row is not named Spend: that is the label of a gateway's spend-limit window. */
 const spendRow = (days: readonly DaySpend[], y: number, w: number, labelW: number, barW: number, h: number): string => {
   const max = Math.max(...days.map(d => d.usd))
   const total = days.reduce((s, d) => s + d.usd, 0)
   const text = (x: number, anchor: string, body: string) =>
     `<text x="${x}" y="${y + h - 3}" text-anchor="${anchor}" fill="${HEX.muted}" font-size="10" font-variant-numeric="tabular-nums" ${FONT}>${body}</text>`
-  const label =
-    `<g><title>${esc(`${fmtUsd(total)} spent in this 7-day window by the sessions on this computer`)}</title>` +
-    text(0, 'start', 'Spend') +
-    text(w, 'end', esc(fmtTotal(total))) +
-    '</g>'
-  return label + days
+  return text(0, 'start', DAILY) + text(w, 'end', esc(fmtTotal(total))) + days
     .filter(d => d.usd > 0)
     .map(d => {
       const x = labelW + d.from * barW + 1
       const cw = Math.max(1, (d.to - d.from) * barW - 2)
       const ch = Math.max(2, (d.usd / max) * (h - 4))
-      return (
-        `<g><title>${esc(`${d.day}: ${fmtUsd(d.usd)} spent by the sessions on this computer`)}</title>` +
-        `<rect x="${x.toFixed(1)}" y="${y}" width="${cw.toFixed(1)}" height="${h}" fill="transparent"/>` +
-        `<rect x="${x.toFixed(1)}" y="${(y + h - 2 - ch).toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="1" fill="${HEX.cost}" opacity="0.7"/></g>`
-      )
+      return `<rect x="${x.toFixed(1)}" y="${(y + h - 2 - ch).toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="1" fill="${HEX.cost}" opacity="0.7"/>`
     })
     .join('')
 }
 
 const ROW_H = 20
+const DAILY = 'Per day'
 
 // A window inside its budget is blue, because green in the pane means a turn runs; amber and red keep their warning meaning.
 const isCalm = (p: Pace): boolean => level(p.pct) === 'ok'
@@ -150,7 +138,6 @@ const limitRow = (p: Pace, y: number, w: number, labelW: number, barW: number): 
   const ahead = p.atResetPct !== null ? (Math.min(100, p.atResetPct) / 100) * barW : fw
   const reach = p.atResetPct !== null && p.atResetPct >= 100 ? HEX.bad : fill
   return (
-    `<g><title>${esc(paceTitle(p))}</title><rect y="${y}" width="${w}" height="${ROW_H}" fill="transparent"/>` +
     `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="11" ${FONT}>${esc(p.label)}</text>` +
     `<rect x="${labelW}" y="${y + 6}" width="${barW}" height="8" rx="4" fill="${HEX.track}"/>` +
     // The projection is a thin line from the fill's end, so it never reads as used capacity; the fill drawn after covers its start.
@@ -162,7 +149,7 @@ const limitRow = (p: Pace, y: number, w: number, labelW: number, barW: number): 
     (p.elapsed !== null
       ? `<rect x="${(labelW + p.elapsed * barW - 1).toFixed(1)}" y="${y + 2}" width="2" height="16" rx="1" fill="${HEX.accent}"/>`
       : '') +
-    `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>${p.pct}%</text></g>`
+    `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>${p.pct}%</text>`
   )
 }
 
@@ -170,7 +157,7 @@ const limitRow = (p: Pace, y: number, w: number, labelW: number, barW: number): 
  * day or hour start, and a marker at now: a fill past the marker uses the window faster than an even spread. */
 const limitsSvg = (w: number, paces: readonly Pace[], daily: Readonly<Record<string, number>>): string => {
   const spendH = 14
-  const labelW = 56
+  const labelW = labelColW([...paces.map(p => p.label), DAILY], w)
   const statW = 40
   const barW = w - labelW - statW - 8
   let y = 0
@@ -193,10 +180,22 @@ const termMarks = (p: Pace, width: number): string | null => {
   return ' '.repeat(LABEL) + cells.join('').trimEnd()
 }
 
-/** The rate-limit windows: each fill, when it resets, and a warning when this session's pace fills one before its reset. */
-export const limits: Section = (ui, { m, usage, now, daily }) => {
-  const paces = usage.rateLimits.map(l => paceOf(l, m.rateStart[l.kind], now))
+/** How old the shown readings are, when another session read them or they are older than STALE_MS; null for ones as new as now. */
+const readNote = (shown: readonly ShownLimit[], now: number): string | null => {
+  const age = now - Math.min(now, ...shown.map(s => s.readAt ?? now))
+  const isOthers = shown.some(s => s.isOthers)
+  if (!isOthers && age < STALE_MS) return null
+  const ago = age < 60_000 ? 'under a minute' : age < HOUR ? `${Math.floor(age / 60_000)}m` : fmtMs(age)
+  return `Read ${ago} ago${isOthers ? ' in another session' : ''}.`
+}
+
+/** The account's rate-limit windows: each fill, when it resets, and a warning when the pace fills one before its reset. The
+ * readings are the newest that any session on this computer has, and the pace runs from the first. */
+export const limits: Section = (ui, { m, usage, now, daily, account }) => {
+  const shown = shownLimits(usage.rateLimits, account, m, now)
+  const paces = shown.map(s => paceOf(s.limit, s.start, now))
   if (paces.length === 0) return null
+  const note = readNote(shown, now)
   const { Text } = ui
   // The window that fills before it resets is the one to warn about; with no reset time, a known window's length bounds it.
   const risk = paces.find(p => {
@@ -243,5 +242,6 @@ export const limits: Section = (ui, { m, usage, now, daily }) => {
         ),
       )}
     </ui.Box>,
+    note !== null && ui.caption(note),
   ])
 }

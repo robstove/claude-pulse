@@ -158,7 +158,7 @@ test('the first turn has a cost, and each turn adds its cost to the day', async 
   expect(Math.abs((Object.values(costsIn(store))[0] ?? 0) - 0.3) < 1e-9).toBe(true)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^today \$0\.3000 · 7 days \$0\.3000/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^today \$0\.30 · 7 days \$0\.30/ })).toBeDefined()
   expect(await ui.find({ type: 'Svg' })).toBeDefined()
   await ui.unmount()
 })
@@ -186,7 +186,16 @@ test('the activity split compares turn time with the gaps between turns', async 
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: 'Claude 40% · you 60%' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /away/ })).toBeUndefined()
   await ui.unmount()
+
+  // Two hours at the prompt count for 30 minutes, and the pane says what it left out.
+  state.now += 2 * 3_600_000
+  await $.turn.start({ text: 'hi', turnId: 't3' })
+  await $.turn.complete({ answer: '', durationMs: 2_000, isAborted: false, turnId: 't3', reason: 'answer' })
+  const later = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await later.find({ type: 'Text', text: '1h 30m away, not counted: a gap between turns counts for 30 min at most.' })).toBeDefined()
+  await later.unmount()
 })
 
 const turn = async ($: Dollar, id: string) => {
@@ -333,15 +342,8 @@ test('two sessions add to their own cost keys, so neither loses the other, and t
 test('a context fill that is not known yet shows as a dash, not as a safe 0%', async ($, on) => {
   const { state } = engine(on)
   state.percent = undefined
-  on('ui.render', { component: 'PromptHint' }, ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return <Text>{e.props.tail ?? ''}</Text>
-  })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  const hint = await $.ui.mount({ plugin: 'pulse', component: 'PromptHint', surface: 'terminal', props: { isDraft: false, isWorking: false, hint: '' } })
-  expect(await hint.find({ type: 'Text', text: /^ {2}ctx - · / })).toBeDefined()
-  await hint.unmount()
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await pane.find({ type: 'Text', text: '-' })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: '0%' })).toBeUndefined()

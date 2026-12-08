@@ -43,7 +43,7 @@ test('an asked call keeps its span as wait time; an interrupted call is no failu
   expect(m.toolWaitMs).toBe(400)
   expect(m.toolMsTotal).toBe(800)
   expect(m.toolErrors).toBe(1)
-  expect(m.byTool.Bash?.samples).toEqual([400, 400])
+  expect(m.byTool.Bash?.ms).toBe(800)
 })
 
 test("a subagent's call and step count in the totals but not in the running main turn", async () => {
@@ -59,7 +59,7 @@ test("a subagent's call and step count in the totals but not in the running main
 
 test('a main turn records its calls, steps, and cost, and an input count that holds the cache', async () => {
   const usage = { model: 'claude-opus-5-5', input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 1_000, cache_creation_input_tokens: 90 }
-  const session = { costUsd: 1.5, contextPct: 12, rateLimits: [] }
+  const session = { costUsd: 1.5, contextPct: 12 }
   const m = run(
     { kind: 'session-end', costUsd: 1 },
     { kind: 'turn-start', now: 0 },
@@ -75,7 +75,7 @@ test('a main turn records its calls, steps, and cost, and an input count that ho
 })
 
 test('with no clock at its end a turn keeps the cost baseline, so the next turn carries its spend to the ledger', async () => {
-  const session = { costUsd: 1.4, contextPct: 12, rateLimits: [] }
+  const session = { costUsd: 1.4, contextPct: 12 }
   const m = run(
     { kind: 'session-end', costUsd: 1 },
     { kind: 'turn-start', now: 0 },
@@ -84,6 +84,13 @@ test('with no clock at its end a turn keeps the cost baseline, so the next turn 
   expect(m.turns[0]?.costUsd).toBeNull()
   expect(m.lastCostUsd).toBe(1)
   expect(m.mainTurns).toBe(1)
+})
+
+test('a gap between turns counts for 30 minutes at most, and the rest is away', async () => {
+  const end = (now: number): Observation => ({ kind: 'turn-end', durationMs: 1_000, isAborted: false, reason: 'answer', now })
+  const m = run({ kind: 'turn-start', now: 0 }, end(1_000), { kind: 'turn-start', now: 61_000 }, end(62_000), { kind: 'turn-start', now: 62_000 + 45 * 60_000 })
+  expect(m.idleMs).toBe(60_000 + 30 * 60_000)
+  expect(m.awayMs).toBe(15 * 60_000)
 })
 
 test("a precompute, a subagent's compaction, a skipped one, and a prompt that is not the person's change nothing", async () => {

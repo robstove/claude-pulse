@@ -15,8 +15,6 @@ export const PANE = {
   props: { title: 'Pulse', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
 } as const
 
-export const HINT = { plugin: 'pulse', component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '? for shortcuts' } } as const
-
 /** Answers `$.store` from a Map the test can read back; a set keeps a JSON copy, as the store file does. */
 export const memoryStore = (on: On, entries: Record<string, unknown> = {}): Map<string, unknown> => {
   const store = new Map<string, unknown>(Object.entries(entries))

@@ -1,19 +1,13 @@
 import type { Metrics, ToolStat } from '../../types'
-import { FONT, HEX, blockBar, esc, fmtMs, svg, textW } from '../charts'
-import { toolLabel } from '../label'
+import { FONT, HEX, blockBar, esc, fmtMs, labelColW, svg, textW } from '../charts'
+import { cut, toolLabel } from '../label'
 import type { Section, Ui } from './ui'
-
-/** Nearest-rank percentile; 0 for no samples. */
-const percentile = (xs: readonly number[], p: number): number => {
-  if (xs.length === 0) return 0
-  const s = [...xs].sort((a, b) => a - b)
-  return s[Math.max(0, Math.ceil(p * s.length) - 1)] ?? 0
-}
 
 /** One row per tool: total time as the bar, the error share as a red tail, count and time at the right. */
 const toolsSvg = (w: number, tools: readonly [string, ToolStat][]): string => {
   const rowH = 20
-  const labelW = Math.min(132, Math.round(w * 0.32))
+  const label = (name: string) => cut(toolLabel(name), 18)
+  const labelW = labelColW(tools.map(([name]) => label(name)), w)
   const stat = (s: ToolStat) => `${s.count}× ${s.waited === s.count ? 'approval' : fmtMs(s.ms)}`
   const statW = Math.max(48, textW(tools.map(([, s]) => stat(s))))
   const barW = w - labelW - statW - 8
@@ -22,21 +16,15 @@ const toolsSvg = (w: number, tools: readonly [string, ToolStat][]): string => {
     const y = i * rowH
     const bw = Math.max(3, (s.ms / max) * barW)
     const errW = s.count > 0 ? (s.errors / s.count) * bw : 0
-    const shown = toolLabel(name)
-    const short = shown.length > 18 ? `${shown.slice(0, 17)}…` : shown
-    const spread = s.samples.length > 0 ? `, p50 ${fmtMs(percentile(s.samples, 0.5))}, p95 ${fmtMs(percentile(s.samples, 0.95))}` : ''
-    const refused = (s.refused ? `, ${s.refused} refused` : '') + (s.waited ? `, ${s.waited} with approval ${fmtMs(s.waitMs)}` : '')
-    const title = `${name}: ${s.count} calls, ${s.errors} errors${refused}, ${fmtMs(s.ms)} total, ${fmtMs(s.ms / Math.max(1, s.count - s.waited))} average${spread}`
     return (
-      `<g><title>${esc(title)}</title><rect y="${y}" width="${w}" height="${rowH}" fill="transparent"/>` +
-      `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="11" ${FONT}>${esc(short)}</text>` +
+      `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="11" ${FONT}>${esc(label(name))}</text>` +
       `<rect x="${labelW}" y="${y + 6}" width="${barW}" height="8" rx="4" fill="${HEX.track}"/>` +
       `<rect x="${labelW}" y="${y + 6}" width="${bw.toFixed(1)}" height="8" rx="4" fill="${HEX.accent}"/>` +
       (errW > 0
         ? `<rect x="${(labelW + bw - errW).toFixed(1)}" y="${y + 6}" width="${Math.max(errW, 3).toFixed(1)}" height="8" rx="4" fill="${HEX.bad}"/>`
         : '') +
       `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>` +
-      `${esc(stat(s))}</text></g>`
+      `${esc(stat(s))}</text>`
     )
   })
   return svg(w, Math.max(rowH, tools.length * rowH), rows.join(''))
@@ -98,7 +86,7 @@ const slowestLines = (ui: Ui, m: Metrics) => {
           <Text size="caption" dimColor>
             {toolLabel(c.tool)}
             {c.background ? ' (background)' : ''}
-            {c.label ? ` · ${c.label.length > 48 ? `${c.label.slice(0, 47)}…` : c.label}` : ''}
+            {c.label ? ` · ${cut(c.label, 48)}` : ''}
           </Text>
         </Box>
       ))}

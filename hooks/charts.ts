@@ -1,6 +1,6 @@
 import { levels } from './state'
 
-// The helpers every pane section and the prompt hint share; each section's own chart lives in its file under sections/.
+// The helpers every pane section shares; each section's own chart lives in its file under sections/.
 
 // Mid-tone colors, because an Svg cannot read the theme and must read on dark and light.
 export const HEX = {
@@ -28,6 +28,13 @@ export const FONT = 'font-family="system-ui,-apple-system,Segoe UI,sans-serif"'
 /** The width of the widest of `texts` at 11px, at 0.6em a character (a tabular digit's width), so a column holds its longest entry. */
 export const textW = (texts: readonly string[], fontPx = 11): number => Math.ceil(Math.max(0, ...texts.map(t => t.length)) * fontPx * 0.6)
 
+// The label column of a chart with a bar per row: wide enough for `5-hour`, and for most tool names.
+const LABEL_W = 56
+
+/** The width of the label column of a chart `w` wide with a bar per row: as wide as its longest label, between LABEL_W and a
+ * third of the chart. Short labels leave the width to the bars, and the bars of each section start at the same place. */
+export const labelColW = (labels: readonly string[], w: number): number => Math.max(LABEL_W, Math.min(132, Math.round(w * 0.32), textW(labels) + 8))
+
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
 export const fmtNum = (n: number): string =>
@@ -44,7 +51,8 @@ export const fmtMs = (ms: number): string => {
   return h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`
 }
 
-export const fmtUsd = (usd: number): string => (usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(4)}`)
+/** Dollars and cents; four decimals under one cent, so a small cost never reads as $0.00. */
+export const fmtUsd = (usd: number): string => `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`
 
 export const level = (value: number): 'ok' | 'warn' | 'bad' => (value >= levels.alertAt ? 'bad' : value >= levels.warnAt ? 'warn' : 'ok')
 
@@ -54,8 +62,8 @@ export const esc = (s: string): string =>
 export const svg = (w: number, h: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`
 
-/** One bar split by share, with a hover title on each part. */
-export const stackSvg = (w: number, parts: readonly { value: number; color: string; label: string }[]): string => {
+/** One bar split by share. */
+export const stackSvg = (w: number, parts: readonly { value: number; color: string }[]): string => {
   const h = 8
   const total = parts.reduce((s, p) => s + p.value, 0)
   let x = 0
@@ -63,10 +71,7 @@ export const stackSvg = (w: number, parts: readonly { value: number; color: stri
     .filter(p => p.value > 0)
     .map(p => {
       const sw = (p.value / total) * w
-      const pct = (p.value / total) * 100
-      const r =
-        `<rect x="${x.toFixed(1)}" width="${Math.max(sw, 1.5).toFixed(1)}" height="${h}" fill="${p.color}">` +
-        `<title>${esc(`${p.label}: ${fmtNum(p.value)} (${pct < 1 ? '<1' : Math.round(pct)}%)`)}</title></rect>`
+      const r = `<rect x="${x.toFixed(1)}" width="${Math.max(sw, 1.5).toFixed(1)}" height="${h}" fill="${p.color}"/>`
       x += sw
       return r
     })

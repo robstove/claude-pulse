@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { HINT, PANE, memoryStore } from './kit'
+import { PANE, memoryStore } from './kit'
 import type { On } from './kit'
 
 const SECRET = 'sk-SECRET-42'
@@ -71,13 +71,26 @@ test('a save of an older layout keeps its counts and loses its raw labels; a lay
   expect(JSON.stringify([...store.values()])).not.toContain(SECRET)
   expect(store.has('session:ancient')).toBe(false)
   const saved = store.get('session:old') as { shape: string; metrics: { mainTurns: number; cacheReadTokens: number; toolRefusals: number; byTool: Record<string, unknown> } }
-  expect(saved.shape).toBe('metrics-5')
+  expect(saved.shape).toBe('metrics-6')
   expect(saved.metrics.mainTurns).toBe(3)
   expect(saved.metrics.cacheReadTokens).toBe(5_000)
   expect(saved.metrics.toolRefusals).toBe(0)
-  expect(saved.metrics.byTool.Bash).toEqual({ count: 2, errors: 0, refused: 0, waited: 0, waitMs: 0, ms: 40, samples: [] })
+  expect(saved.metrics.byTool.Bash).toEqual({ count: 2, errors: 0, refused: 0, waited: 0, waitMs: 0, ms: 40 })
   expect(store.get('sessions')).toEqual([{ id: 'old', savedAt: 1 }])
-  expect(store.get('shape')).toBe('metrics-5')
+  expect(store.get('shape')).toBe('metrics-6')
+})
+
+test('a metrics-5 save keeps its tool counts and loses its duration samples and its rate-limit readings', async ($, on) => {
+  const byTool = { Bash: { count: 2, errors: 1, refused: 0, waited: 0, waitMs: 0, ms: 40, samples: [10, 30] } }
+  const old = { shape: 'metrics-5', savedAt: 1, metrics: { mainTurns: 1, byTool, rateStart: { five_hour: { at: 1, pct: 5 } } } }
+  const { store } = world(on, { sessions: [{ id: 'old', savedAt: 1 }], 'session:old': old })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const saved = store.get('session:old') as { shape: string; metrics: { byTool: Record<string, unknown> } }
+  expect(saved.shape).toBe('metrics-6')
+  expect(saved.metrics.byTool.Bash).toEqual({ count: 2, errors: 1, refused: 0, waited: 0, waitMs: 0, ms: 40 })
+  // The windows are the account's now, under the store's `limits` key, which the first turn's reading starts.
+  expect('rateStart' in saved.metrics).toBe(false)
 })
 
 test('a resumed session whose save has an older layout shows its counts', async ($, on) => {
@@ -102,8 +115,8 @@ test('a save whose layout tag names an Object key is deleted, and the other save
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(store.has('session:odd')).toBe(false)
-  expect((store.get('session:old') as { shape: string }).shape).toBe('metrics-5')
-  expect(store.get('shape')).toBe('metrics-5')
+  expect((store.get('session:old') as { shape: string }).shape).toBe('metrics-6')
+  expect(store.get('shape')).toBe('metrics-6')
 })
 
 test('with every engine call Pulse makes failing, each event still passes and the pane still draws', async ($, on) => {
@@ -117,19 +130,12 @@ test('with every engine call Pulse makes failing, each event still passes and th
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: 'done' }))
   on('tool.call', () => ({ result: { marked: true } }))
-  on('ui.render', { component: 'PromptHint' }, ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return <Text>{e.props.hint}</Text>
-  })
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.start({ text: 'hi', turnId: 't1' })
   expect(await $.tool.call({ tool: 'Bash', command: 'ls' })).toEqual({ result: { marked: true } })
   expect(await $.turn.complete({ answer: '', durationMs: 2_000, isAborted: false, turnId: 't1', reason: 'answer' })).toEqual({ text: 'done' })
 
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await hint.find({ type: 'Text', text: '? for shortcuts' })).toBeDefined()
-  await hint.unmount()
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await pane.find({ type: 'Text', text: 'Pulse metrics are not available now.' })).toBeDefined()
   await pane.unmount()

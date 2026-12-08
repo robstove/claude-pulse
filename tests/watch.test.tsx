@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
 import { callEnded, callStarted, callWaits, progress, quiet, shouldAlert, touch, watchStart, watchStop } from '../hooks/watch'
-import { fmtMs } from '../hooks/charts'
+import { fmtMs, fmtUsd, labelColW } from '../hooks/charts'
 import { liveStatus, stripSvg, toolTimeText } from '../hooks/sections/turns'
 import type { LiveTurn } from '../hooks/sections/ui'
-import { HINT, PANE } from './kit'
+import { PANE } from './kit'
 import type { Dollar } from './kit'
 import { engine, runStep, step } from './live'
 
@@ -13,52 +13,79 @@ const turn = async ($: Dollar, id: string) => {
   await $.turn.complete({ answer: '', durationMs: 1_000, isAborted: false, turnId: id, reason: 'answer' })
 }
 
-test('between turns the pane and the hint count down the prompt cache, and a toast is set before it expires', async ($, on) => {
+test('between turns the pane counts down to the cache expiry the engine reports, and a toast is set before it', async ($, on) => {
   const { state, afters } = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  state.cache = { isWarm: true, expiresAt: state.now + 300_000, ttl: '5m' }
   await turn($, 't1')
-  // No rate limits means an API key: a 5-minute cache, and a toast a minute before it expires.
+  // A 5-minute cache: one timer at the expiry, and one a minute before it for the toast.
   expect(afters).toEqual([300_000, 240_000])
 
   state.now += 4.5 * 60_000
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await pane.find({ type: 'Text', text: 'Prompt cache warm for 30s more' })).toBeDefined()
   await pane.unmount()
-  let hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await hint.find({ type: 'Text', text: / · cache 1m$/ })).toBeDefined()
-  await hint.unmount()
 
   state.now += 60_000
   const cold = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await cold.find({ type: 'Text', text: 'Prompt cache expired: the next turn writes 50.0k tokens to it again.' })).toBeDefined()
   await cold.unmount()
-  hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await hint.find({ type: 'Text', text: / · cache cold$/ })).toBeDefined()
-  await hint.unmount()
 })
 
-test('a subscription session gets an hour of cache, and the cacheMinutes option overrides the guess', { options: { cacheMinutes: 20 } }, async ($, on) => {
+test('a 1-hour cache gets its toast five minutes before the expiry', async ($, on) => {
   const { state, afters } = engine(on)
-  state.limits = [{ kind: 'five_hour', percentUsed: 10 }]
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await turn($, 't1')
-  expect(afters).toEqual([1_200_000, 900_000])
-})
-
-test('a subscription session with no option gets an hour of cache and a toast five minutes before', async ($, on) => {
-  const { state, afters } = engine(on)
-  state.limits = [{ kind: 'five_hour', percentUsed: 10 }]
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  state.cache = { isWarm: true, expiresAt: state.now + 3_600_000, ttl: '1h' }
   await turn($, 't1')
   expect(afters).toEqual([3_600_000, 3_300_000])
 })
 
-test('a small context sets no cache toast', async ($, on) => {
+test('a cache that costs little to write again sets no toast, by the count the engine reports', async ($, on) => {
   const { state, afters } = engine(on)
-  state.tokens = 5_000
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // The context holds 50,000 tokens, and the engine says the next turn would cache 5,000 of them again.
+  state.cache = { isWarm: true, expiresAt: state.now + 300_000, ttl: '5m', recacheTokens: 5_000 }
   await turn($, 't1')
   expect(afters).toEqual([300_000])
+
+  state.now += 6 * 60_000
+  const cold = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await cold.find({ type: 'Text', text: 'Prompt cache expired: the next turn writes 5.0k tokens to it again.' })).toBeDefined()
+  await cold.unmount()
+})
+
+test('a timer set for an expiry that has since moved starts the countdown again, with no toast for the old expiry', async ($, on) => {
+  const { state, toasts, holdWaits } = engine(on)
+  const waits = holdWaits()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  state.cache = { isWarm: true, expiresAt: state.now + 300_000, ttl: '5m' }
+  await turn($, 't1')
+  expect(waits.map(w => w.ms)).toEqual([300_000, 240_000])
+
+  // A request three minutes on read the cache, and nothing measured the session since. A minute later the toast's timer fires.
+  state.cache = { isWarm: true, expiresAt: state.now + 480_000, ttl: '5m' }
+  state.now += 240_000
+  waits[1]?.end()
+  // The timer's work runs after this test's own step, so a few draws of the pane let it finish.
+  for (let i = 0; i < 20 && waits.length < 4; i += 1) await (await $.ui.mount({ ...PANE, surface: 'terminal' })).unmount()
+  expect(toasts).toEqual([])
+  expect(waits.slice(2).map(w => w.ms)).toEqual([240_000, 180_000])
+
+  // The new expiry stands when its own toast's timer fires.
+  state.now += 180_000
+  waits[3]?.end()
+  for (let i = 0; i < 20 && toasts.length === 0; i += 1) await (await $.ui.mount({ ...PANE, surface: 'terminal' })).unmount()
+  expect(toasts).toEqual(['Pulse: the prompt cache expires in 1m 0s. After that, the next turn writes 50.0k tokens to the cache again.'])
+})
+
+test('a session with no cache reading shows no countdown and sets no timer', async ($, on) => {
+  const { afters } = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await turn($, 't1')
+  expect(afters).toEqual([])
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: /Prompt cache/ })).toBeUndefined()
+  await pane.unmount()
 })
 
 test('the context section tells the turns left before auto-compaction at the mean growth per turn', async ($, on) => {
@@ -144,24 +171,30 @@ test('tool.check, which runs inside the tool call, marks the call as waiting bef
   expect(toasts).toEqual([])
 })
 
-test('the cache countdown runs from the last request, and /clear leaves no countdown for the new conversation', async ($, on) => {
-  const { state } = engine(on)
-  step(on)
-  on('session.end', () => ({ sessionId: 'abc' }))
+test('a request between turns moves the cache countdown, and a running turn shows none and sets no timer', async ($, on) => {
+  const { state, afters } = engine(on)
+  const context = { tokens: 50_000, window: 200_000 }
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.turn.start({ text: 'hi', turnId: 't1' })
-  await runStep($, 't1')
-  // The answer streams for 2 minutes after its request started: 3 of the 5 cache minutes are left at the turn's end.
-  state.now += 2 * 60_000
-  await $.turn.complete({ answer: '', durationMs: 120_000, isAborted: false, turnId: 't1', reason: 'answer' })
-  const hint = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await hint.find({ type: 'Text', text: / · cache 3m$/ })).toBeDefined()
-  await hint.unmount()
+  state.cache = { isWarm: true, expiresAt: state.now + 300_000, ttl: '5m' }
+  await turn($, 't1')
 
-  await $.session.end({ reason: 'clear', sessionId: 'abc', resume: { id: 'abc' } })
-  const cleared = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await cleared.find({ type: 'Text', text: /cache/ })).toBeUndefined()
-  await cleared.unmount()
+  // Two minutes on, a request reads the cache: it expires five minutes from then, and the engine measures the session.
+  state.now += 2 * 60_000
+  state.cache = { isWarm: true, expiresAt: state.now + 300_000, ttl: '5m' }
+  afters.length = 0
+  await $.session.measure({ context, rateLimits: [], promptCache: state.cache, changed: ['promptCache'] })
+  expect(afters).toEqual([300_000, 240_000])
+  const warm = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await warm.find({ type: 'Text', text: 'Prompt cache warm for 5m more' })).toBeDefined()
+  await warm.unmount()
+
+  await $.turn.start({ text: 'hi', turnId: 't2' })
+  afters.length = 0
+  await $.session.measure({ context, rateLimits: [], promptCache: state.cache, changed: ['promptCache'] })
+  expect(afters).toEqual([])
+  const running = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await running.find({ type: 'Text', text: /Prompt cache/ })).toBeUndefined()
+  await running.unmount()
 })
 
 test('a compaction inside a turn is no stall, however long it runs', async ($, on) => {
@@ -259,8 +292,9 @@ test("the 7-day bar draws each day's spend between its day ticks", async ($, on)
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const charts = await pane.findAll({ type: 'Svg' })
   const limits = charts.find(c => String(c.props.alt).startsWith('Rate limits'))
-  expect(String(limits?.props.source)).toContain('2026-11-13: $2.00 spent by the sessions on this computer')
-  expect(String(limits?.props.source)).toContain('>Spend</text>')
+  // One day of the window has spend, so one column stands under the bar.
+  expect(String(limits?.props.source).match(/opacity="0\.7"/g)).toHaveLength(1)
+  expect(String(limits?.props.source)).toContain('>Per day</text>')
   expect(String(limits?.props.source)).toContain('>$2.00</text>')
   await pane.unmount()
 })
@@ -274,6 +308,19 @@ test('the sections option draws only the named sections, in its order', { option
   const titles = (await pane.findAll({ type: 'Text', text: /^(Tokens|Limits|Context|Turns|Session cost)$/ })).map(t => t.text)
   expect(titles).toEqual(['Tokens', 'Limits'])
   await pane.unmount()
+})
+
+test('a cost reads in dollars and cents, and in four decimals under one cent', async () => {
+  expect(fmtUsd(12.238)).toBe('$12.24')
+  expect(fmtUsd(0.79)).toBe('$0.79')
+  expect(fmtUsd(0.0042)).toBe('$0.0042')
+  expect(fmtUsd(0)).toBe('$0.00')
+})
+
+test("a chart's label column is as wide as its longest label, between the Limits labels' width and a third of the chart", async () => {
+  expect(labelColW(['Bash', 'Edit'], 368)).toBe(56)
+  expect(labelColW(['sonnet-5-5'], 368)).toBe(74)
+  expect(labelColW(['a-tool-name-of-18-c'], 368)).toBe(118)
 })
 
 test('a span past two days reads in days and hours', async () => {
@@ -304,6 +351,9 @@ test('the step strip names the open step and how long it has run, and animates i
   expect(source).toContain('#3fb950')
   expect(source).toContain('class="sweep"')
   expect(source).toContain('class="ring"')
+  // The line that names the step stands above the bar.
+  expect(source).toContain('<text x="14" y="14"')
+  expect(source).toContain('<rect y="24" width="400" height="14"')
   // The phase comes from the turn's time, so each redraw continues the sweep where the last one was.
   expect(source).toContain('animation-delay:-0ms')
   expect(stripSvg(400, running({ ms: 72_400 }))).toContain('animation-delay:-400ms')
@@ -401,7 +451,7 @@ test('between turns the strip stays, still, with the last turn faded; before a t
   state.cost = 0.68
   await $.turn.complete({ answer: '', durationMs: 4_000, isAborted: false, turnId: 't1', reason: 'answer' })
   const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await term.find({ type: 'Text', text: 'Last turn 4s · $0.1800 · 1 request · 0 calls' })).toBeDefined()
+  expect(await term.find({ type: 'Text', text: 'Last turn 4s · $0.18 · 1 request · 0 calls' })).toBeDefined()
   expect(await term.findAll({ type: 'Text', text: /^Idle ·/ })).toEqual([])
   await term.unmount()
   const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })

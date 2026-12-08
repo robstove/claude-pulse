@@ -1,5 +1,5 @@
-import { HEX, fmtMs, fmtUsd, svg } from '../charts'
-import { PULSE_MS, liveStatus, phase, stillWhenReduced } from './turns'
+import { HEX, fmtMs, fmtUsd, plural, svg } from '../charts'
+import { PULSE_MS, liveStatus, phase, stillWhenReduced, wholeSeconds } from './turns'
 import type { Section } from './ui'
 
 // The dot's box: room for the ring to grow to 2.4 times the dot.
@@ -41,7 +41,7 @@ export const header: Section = ({ Box, Text, Svg }, { m, usage, now, live }) => 
   const tone = state === 'idle' ? undefined : state === 'stalled' ? 'warning' : 'success'
   const word = state === 'idle' ? 'Idle' : state === 'stalled' ? 'Stalled' : 'Live'
   const ms = live !== null ? live.ms : now - Math.min(now, ...tasks.map(t => t.startedAt))
-  const background = `${tasks.length} background task${tasks.length === 1 ? '' : 's'}`
+  const background = plural(tasks.length, 'background task')
   return (
     <Box flexDirection="column" gap="sm">
       {/* The state row first, so whether work runs is the first thing the pane says. */}
@@ -61,7 +61,7 @@ export const header: Section = ({ Box, Text, Svg }, { m, usage, now, live }) => 
         {/* What runs: the turn's time, or the background tasks; nothing while idle. */}
         {state !== 'idle' && (
           <Text size="caption" color={tone} tabular>
-            {live !== null ? `running ${fmtMs(Math.max(1000, Math.floor(live.ms / 1000) * 1000))}` : background}
+            {live !== null ? `running ${wholeSeconds(live.ms)}` : background}
           </Text>
         )}
       </Box>
@@ -74,13 +74,14 @@ export const header: Section = ({ Box, Text, Svg }, { m, usage, now, live }) => 
             Session cost{perHour !== null ? ` · ${fmtUsd(perHour)}/h worked` : ''}
           </Text>
         </Box>
-        {/* The label sits under the number, so the session's work never reads as the turn's time. */}
+        {/* The label sits under the number, so the session's work never reads as the turn's time. It names the figure, not a
+            state: beside an Idle dot, "Working" read as a second state. */}
         <Box flexDirection="column" alignItems="flex-end">
           <Text size="heading" tabular>
             {fmtMs(workMs)}
           </Text>
           <Text size="caption" dimColor>
-            Working
+            Work time
           </Text>
         </Box>
       </Box>

@@ -14,11 +14,22 @@ const PREFIX = 'session:'
 const INDEX = 'sessions'
 // The store key that records which layout the saves hold, so the conversion below runs once per layout change.
 const SHAPE_KEY = 'shape'
-// About 30 KB a session at most (tool samples, 100 file paths) keeps 50 under the store's 4 MiB limit.
+// About 30 KB a session at most (100 file paths) keeps 50 under the store's 4 MiB limit.
 export const KEEP_SESSIONS = 50
 
 type Loose = Record<string, unknown>
 type IndexEntry = { id: string; savedAt: number }
+
+const isObject = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** A save's tool stats without the durations that metrics-5 kept per tool. */
+const withoutSamples = (byTool: unknown): Loose =>
+  Object.fromEntries(
+    Object.entries(isObject(byTool) ? byTool : {}).map(([name, stat]) => {
+      const { samples: _, ...kept } = isObject(stat) ? stat : {}
+      return [name, kept]
+    }),
+  )
 
 // Each step takes a save of the layout it is listed under to the next layout. A save of a layout with no step is deleted.
 const STEPS: Readonly<Record<string, { to: string; run: (m: Loose) => Loose }>> = {
@@ -27,9 +38,10 @@ const STEPS: Readonly<Record<string, { to: string; run: (m: Loose) => Loose }>> 
   // metrics-5 made every count required; `complete` fills what a metrics-4 save lacks. Before 0.4.2 a quoted assignment could
   // leave part of its value in a label, so the slow calls go here too.
   'metrics-4': { to: 'metrics-5', run: m => ({ ...m, slowest: [] }) },
+  // metrics-5 kept each tool's last durations for the p50 and p95 of a hover title, which no surface draws, and each
+  // rate-limit window's first reading, which every session now shares under the store's `limits` key (see account.ts).
+  'metrics-5': { to: 'metrics-6', run: ({ rateStart: _, ...m }) => ({ ...m, byTool: withoutSamples(m.byTool) }) },
 }
-
-const isObject = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Fills each count an older save lacks with its empty value, down to the per-tool and per-turn records. */
 const complete = (m: Loose): Metrics => {

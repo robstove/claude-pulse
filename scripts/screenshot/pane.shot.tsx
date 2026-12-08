@@ -6,7 +6,7 @@ const DAY = 86_400_000
 const START = Date.UTC(2026, 10, 13, 14)
 
 test('screenshot session', async ($, on) => {
-  const state = { now: START, cost: 0, context: 4, tokens: 8_000, five: 12, seven: 41 }
+  const state = { now: START, cost: 0, context: 4, tokens: 8_000, five: 12, seven: 41, cacheUntil: 0 }
   const store = new Map<string, unknown>([
     ['daily', Object.fromEntries([3.1, 0, 7.4, 5.2, 0, 0, 9.8, 4.4, 6.1, 0, 2.7, 8.3, 5.9].map((usd, i) => [dayOf(START - (13 - i) * DAY), usd]))],
   ])
@@ -26,6 +26,7 @@ test('screenshot session', async ($, on) => {
         { kind: 'seven_day', percentUsed: state.seven, resetsAt: new Date(START + 3 * DAY).toISOString() },
       ],
       cost: { usd: state.cost },
+      promptCache: state.cacheUntil > 0 ? { isWarm: true, expiresAt: state.cacheUntil, ttl: '1h' as const } : undefined,
     },
   }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -42,6 +43,8 @@ test('screenshot session', async ($, on) => {
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'sub1' }))
   on('session.compact', () => ({ messages: [{ role: 'user' as const, text: 'summary', toolUses: [] }], tokensBefore: 610_000, tokensAfter: 90_000 }))
   on('turn.step', async function* (_, e) {
+    // Each request moves the cache's expiry, as the engine does.
+    state.cacheUntil = state.now + 3_600_000
     state.now += 1_600
     yield { kind: 'text', index: 0, text: 'ok', ref: 1 }
     state.now += 4_200

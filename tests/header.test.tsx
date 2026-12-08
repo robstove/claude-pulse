@@ -52,7 +52,7 @@ test('the pane header dot breathes and rings green while a turn runs, is amber a
   expect(busy.color).toBe('success')
   // The big number is Claude's working time, which holds the running turn, not the session's wall-clock age.
   const work = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await work.find({ type: 'Text', text: 'Working' })).toBeDefined()
+  expect(await work.find({ type: 'Text', text: 'Work time' })).toBeDefined()
   expect(await work.find({ type: 'Text', text: '12s' })).toBeDefined()
   expect(await work.find({ type: 'Text', text: /^10m/ })).toBeUndefined()
   await work.unmount()

@@ -1,5 +1,5 @@
 import type { Compaction, Metrics, TurnRecord } from '../../types'
-import { FONT, HEX, THEME, esc, fmtNum, level, svg } from '../charts'
+import { FONT, HEX, THEME, fmtNum, level, svg } from '../charts'
 import { levels } from '../state'
 import { stillWhenReduced, sweepCss } from './turns'
 import type { Section } from './ui'
@@ -49,23 +49,14 @@ const contextSvg = (w: number, turns: readonly TurnRecord[], firstTurn: number, 
     `<line x1="${gutter}" x2="${w}" y1="${y(pct).toFixed(1)}" y2="${y(pct).toFixed(1)}" stroke="${HEX.rule}" stroke-dasharray="2 3"/>`
   const pts = turns.map((t, i) => (t.contextPct === null ? null : `${cx(i).toFixed(1)},${y(t.contextPct).toFixed(1)}`)).filter(p => p !== null)
   const dots = turns.map((t, i) =>
-    t.contextPct === null
-      ? ''
-      : `<g><title>${esc(`Turn ${firstTurn + i}: context ${t.contextPct}%`)}</title>` +
-        `<circle cx="${cx(i).toFixed(1)}" cy="${y(t.contextPct).toFixed(1)}" r="5" fill="transparent"/>` +
-        `<circle cx="${cx(i).toFixed(1)}" cy="${y(t.contextPct).toFixed(1)}" r="1.8" fill="${HEX[level(t.contextPct)]}"/></g>`,
+    t.contextPct === null ? '' : `<circle cx="${cx(i).toFixed(1)}" cy="${y(t.contextPct).toFixed(1)}" r="1.8" fill="${HEX[level(t.contextPct)]}"/>`,
   )
   // A compaction after turn N draws between turn N and turn N + 1.
   const marks = compactions
     .filter(c => c.turn + 1 >= firstTurn && c.turn + 1 - firstTurn <= slots)
     .map(c => {
       const x = cx(c.turn + 1 - firstTurn) - slot / 2
-      const tokens = c.tokensBefore !== undefined && c.tokensAfter !== undefined ? `, ${Math.round(c.tokensBefore / 1000)}k to ${Math.round(c.tokensAfter / 1000)}k tokens` : ''
-      return (
-        `<g><title>${esc(`Compaction (${c.trigger}) after turn ${c.turn}${tokens}`)}</title>` +
-        `<rect x="${(x - 3).toFixed(1)}" width="6" height="${h}" fill="transparent"/>` +
-        `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="0" y2="${h}" stroke="${HEX.cost}" stroke-width="1.5" stroke-dasharray="3 2"/></g>`
-      )
+      return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="0" y2="${h}" stroke="${HEX.cost}" stroke-width="1.5" stroke-dasharray="3 2"/>`
     })
   return svg(
     w,

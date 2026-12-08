@@ -1,7 +1,7 @@
 import { atom, update } from 'claude-code'
-import type { EngineInterface, SessionRateLimit, TurnUsage } from 'claude-code'
+import type { EngineInterface, TurnUsage } from 'claude-code'
 
-import type { AgentStat, Metrics, ModelStat, PastTurn, RateStart, SlowCall, StepStats, TurnRecord } from '../types'
+import type { AgentStat, Metrics, ModelStat, PastTurn, SlowCall, StepStats, TurnRecord } from '../types'
 import { callLabel } from './label'
 import { quietly } from './quietly'
 import { EMPTY, EMPTY_TOOL, IDLE, MAX_TURNS, SHAPE } from './state'
@@ -11,8 +11,6 @@ import type { TaskEnd } from './tasks'
 // The state scan reads an atom only where its file declares it, so each file that reads or writes Metrics declares the same one.
 const metrics = atom({ plugin: 'pulse', key: 'metrics' } as const, EMPTY, { shape: SHAPE })
 
-/** Durations kept per tool for its percentiles. */
-const SAMPLES = 40
 /** A longer gap between turns counts as away, not as the person's time at the prompt. */
 export const IDLE_CAP_MS = 30 * 60_000
 // Paths stop at 100, so one session save stays near 30 KB.
@@ -38,7 +36,7 @@ export type Observation =
       usage?: TurnUsage
       now?: number
       /** The session's figures after a main turn; absent for a subagent's turn, or when the engine did not answer. */
-      session?: { costUsd: number | null; contextPct: number | null; rateLimits: readonly SessionRateLimit[] }
+      session?: { costUsd: number | null; contextPct: number | null }
       /** The main turn's steps for the idle strip; absent when Pulse did not watch the turn from its start. */
       lastTurn?: PastTurn
     }
@@ -116,25 +114,6 @@ const addAgentTurn = (agents: Record<string, AgentStat>, type: string, ms: numbe
   }
 }
 
-// A later reset time names a new window; a minute of slack keeps a recomputed time from looking like a reset.
-const isNewWindow = (held: string | undefined, read: string | undefined): boolean =>
-  held !== undefined && read !== undefined && Date.parse(read) - Date.parse(held) > 60_000
-
-/** Keeps the first reading of each window, and starts it again when the window resets. */
-const nextRateStart = (held: Record<string, RateStart>, limits: readonly SessionRateLimit[], now: number): Record<string, RateStart> => {
-  const out = { ...held }
-  for (const l of limits) {
-    const s = out[l.kind]
-    // Other sessions fill the same account window, so a reset can pass with no drop in the fill this session reads.
-    if (s === undefined || isNewWindow(s.resetsAt, l.resetsAt) || l.percentUsed < s.pct - 0.5) {
-      out[l.kind] = { at: now, pct: l.percentUsed, resetsAt: l.resetsAt }
-    } else if (s.resetsAt === undefined && l.resetsAt !== undefined) {
-      out[l.kind] = { ...s, resetsAt: l.resetsAt }
-    }
-  }
-  return out
-}
-
 /** The five slowest calls, slowest first. */
 const pushSlow = (list: readonly SlowCall[], call: SlowCall): SlowCall[] => [...list, call].sort((a, b) => b.ms - a.ms).slice(0, 5)
 
@@ -144,8 +123,9 @@ const count = (counts: Readonly<Record<string, number>>, key: string): Record<st
 const newest = <T>(entries: Record<string, T>, n: number): Record<string, T> => Object.fromEntries(Object.entries(entries).slice(-n))
 
 function turnStarted(m: Metrics, o: Extract<Observation, { kind: 'turn-start' }>): Metrics {
-  const gap = o.now === undefined || m.lastEndedAt === undefined ? 0 : Math.min(IDLE_CAP_MS, Math.max(0, o.now - m.lastEndedAt))
-  return { ...m, idleMs: m.idleMs + gap, running: { startedAt: o.now ?? null, toolCalls: 0, steps: 0 } }
+  const since = o.now === undefined || m.lastEndedAt === undefined ? 0 : Math.max(0, o.now - m.lastEndedAt)
+  const gap = Math.min(IDLE_CAP_MS, since)
+  return { ...m, idleMs: m.idleMs + gap, awayMs: m.awayMs + since - gap, running: { startedAt: o.now ?? null, toolCalls: 0, steps: 0 } }
 }
 
 function turnEnded(m: Metrics, o: Extract<Observation, { kind: 'turn-end' }>): Metrics {
@@ -188,7 +168,6 @@ function turnEnded(m: Metrics, o: Extract<Observation, { kind: 'turn-end' }>): M
     lastEndedAt: o.now ?? m.lastEndedAt,
     // An unwatched turn leaves no strip; an older turn's steps under this turn's time would mislead.
     lastTurn: o.lastTurn,
-    rateStart: o.now === undefined ? m.rateStart : nextRateStart(m.rateStart, o.session?.rateLimits ?? [], o.now),
     running: IDLE,
   }
 }
@@ -238,7 +217,6 @@ function toolCalled(m: Metrics, o: ToolObservation): Metrics {
         ms: prev.ms + (ms ?? 0),
         waited: prev.waited + (ms === null ? 1 : 0),
         waitMs: prev.waitMs + waitMs,
-        samples: ms === null ? prev.samples : [...prev.samples, ms].slice(-SAMPLES),
       },
     },
     slowest: ms === null ? m.slowest : pushSlow(m.slowest, { tool: o.tool, ms, label }),

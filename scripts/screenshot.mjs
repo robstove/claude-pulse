@@ -66,6 +66,7 @@ function html(node, inText = false) {
       size ? `font-size:${size}px` : '',
       p.bold || p.weight === 'semibold' || weight === 600 ? 'font-weight:600' : '',
       p.color ? `color:${COLOR[p.color] ?? p.color}` : p.dimColor ? `color:${MUTED}` : '',
+      p.backgroundColor ? `background:${COLOR[p.backgroundColor] ?? p.backgroundColor};border-radius:2px` : '',
       p.tabular ? 'font-variant-numeric:tabular-nums' : '',
       inText ? '' : 'white-space:pre-wrap',
     ]

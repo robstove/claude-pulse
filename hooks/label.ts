@@ -1,7 +1,8 @@
 // A call's label holds a name, never content: the model's description, a command's program, a path's last two parts, or a host.
 // A pattern, query, or prompt gives no label, because each one is content.
 
-const cut = (s: string): string => (s.length > 80 ? `${s.slice(0, 79)}…` : s)
+/** `s` cut to `max` characters, the last one an ellipsis. */
+export const cut = (s: string, max = 80): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s)
 
 /** The program a command line runs: no `cd` prefix, no `NAME=value` assignment, no arguments, no folder. */
 const commandName = (command: string): string => {

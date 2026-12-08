@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { SHAPE } from '../hooks/state'
 import { VERSION } from '../hooks/version'
-import { HINT, PANE, memoryStore } from './kit'
+import { PANE, memoryStore } from './kit'
 import type { On } from './kit'
 
 test('the pane title carries the version, so the person sees which Pulse runs', async ($, on) => {
@@ -40,7 +40,7 @@ test('the pane shows tool counts and session figures, on every surface', async (
     const ui = await $.ui.mount({ ...PANE, surface })
 
     expect(await ui.find({ type: "Text", text: /^2 calls · / })).toBeDefined()
-    expect(await ui.find({ type: "Text", text: "$0.0123" })).toBeDefined()
+    expect(await ui.find({ type: "Text", text: "$0.01" })).toBeDefined()
     expect(await ui.find({ type: "Text", text: /12\.0k \/ 200\.0k/})).toBeDefined()
     expect(await ui.find({ type: "Text", text: "6%" })).toBeDefined()
     expect(await ui.find({ type: "Text", text: "Session cost" })).toBeDefined()
@@ -51,35 +51,6 @@ test('the pane shows tool counts and session figures, on every surface', async (
     }
     await ui.unmount()
   }
-})
-
-test('the prompt hint carries the summary with no plugin label', async ($, on) => {
-  on('command.register', () => ({ value: { command: 'pulse' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.status', () => ({ value: undefined }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({
-    value: { startedAt: 0, context: { tokens: 190_000, window: 200_000, percent: 95 }, rateLimits: [], cost: { usd: 1.5 } },
-  }))
-  on('tool.call', () => ({ result: {} }))
-  let tick = 0
-  on('clock.now', () => ({ value: (tick += 100) }))
-  on('ui.render', { component: 'PromptHint' }, ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return <Text>{e.props.hint}{e.props.tail ?? ''}</Text>
-  })
-
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'ls' })
-
-  const desktop = await $.ui.mount({ ...HINT, surface: 'desktop' })
-  expect(await desktop.find({ type: 'Text', text: '? for shortcuts' })).toBeDefined()
-  expect(await desktop.find({ type: 'Text', text: '■ ctx 95% · $1.50 · 1 tools' })).toBeDefined()
-  await desktop.unmount()
-
-  const terminal = await $.ui.mount({ ...HINT, surface: 'terminal' })
-  expect(await terminal.find({ type: 'Text', text: '? for shortcuts  ■ ctx 95% · $1.50 · 1 tools' })).toBeDefined()
-  await terminal.unmount()
 })
 
 test('a running turn ticks once a second and stops when it ends', async ($, on) => {
@@ -210,7 +181,7 @@ test('a resumed session drops the background tasks its earlier process left open
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: 'Live' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /in background/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: 'Working' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Work time' })).toBeDefined()
   await ui.unmount()
 })
 

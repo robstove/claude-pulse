@@ -3,7 +3,6 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { quietly } from './quietly'
 import { record } from './tally'
-import { requestStarted } from './cache'
 import { callEnded, callStarted, callWaits, keepWatch, progress, requestBegan, requestEnded, touch } from './watch'
 
 type On = Parameters<Register>[0]
@@ -122,10 +121,9 @@ export function observe(on: On): void {
 
   on('turn.step', async function* ($, e, next) {
     const startedAt = await quietly(() => $.clock.now())
-    // A main request starts the cache's clock and a step of the strip; a subagent's request is neither.
+    // A main request is a step of the strip; a subagent's request is not.
     const stepKey = `${e.turnId}:${e.index}`
     if (startedAt !== undefined && e.agentId === undefined) {
-      requestStarted(startedAt)
       requestBegan(stepKey, startedAt)
       await keepWatch($)
     }

@@ -1,14 +1,14 @@
 import type { ModelStat } from '../../types'
-import { FONT, HEX, esc, fmtMs, fmtNum, plural, svg, textW } from '../charts'
+import { FONT, HEX, esc, fmtMs, fmtNum, labelColW, plural, svg, textW } from '../charts'
 import type { Section } from './ui'
 
-/** `claude-opus-5-5` reads as `opus-5-5`; the hover title keeps the full id. */
+/** `claude-opus-5-5` reads as `opus-5-5`. */
 export const modelLabel = (id: string): string => id.replace(/^claude-/, '')
 
 /** One row per model: its tokens as a bar split like the token mix, sized against the busiest model. */
 const modelsSvg = (w: number, models: readonly [string, ModelStat][]): string => {
   const rowH = 20
-  const labelW = Math.min(132, Math.round(w * 0.32))
+  const labelW = labelColW(models.map(([id]) => modelLabel(id)), w)
   const stat = (s: ModelStat) => `${plural(s.turns, 'turn')} · ${fmtNum(s.outputTokens)} out`
   const statW = Math.max(48, textW(models.map(([, s]) => stat(s))))
   const barW = w - labelW - statW - 8
@@ -33,18 +33,13 @@ const modelsSvg = (w: number, models: readonly [string, ModelStat][]): string =>
         x += sw
         return r
       })
-    const avg = s.mainTurns > 0 ? `, avg ${fmtMs(s.ms / s.mainTurns)} per main turn` : ''
-    const title =
-      `${id}: ${s.turns} turns${avg}, ${fmtNum(s.inputTokens)} input, ${fmtNum(s.outputTokens)} output, ` +
-      `${fmtNum(s.cacheReadTokens)} cache read, ${fmtNum(s.cacheWriteTokens)} cache write`
     return (
-      `<g><title>${esc(title)}</title><rect y="${y}" width="${w}" height="${rowH}" fill="transparent"/>` +
       `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="11" ${FONT}>${esc(modelLabel(id))}</text>` +
       `<clipPath id="m${i}"><rect x="${labelW}" y="${y + 6}" width="${bw.toFixed(1)}" height="8" rx="4"/></clipPath>` +
       `<rect x="${labelW}" y="${y + 6}" width="${barW}" height="8" rx="4" fill="${HEX.track}"/>` +
       `<g clip-path="url(#m${i})">${segs.join('')}</g>` +
       `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>` +
-      `${esc(stat(s))}</text></g>`
+      `${esc(stat(s))}</text>`
     )
   })
   return svg(w, Math.max(rowH, models.length * rowH), rows.join(''))

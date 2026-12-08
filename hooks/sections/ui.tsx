@@ -1,6 +1,6 @@
 import type { BoxProps, ElementConstructor, RenderElement, SessionUsage, SvgProps, TextProps } from 'claude-code'
 
-import type { Metrics } from '../../types'
+import type { AccountLimits, Metrics } from '../../types'
 import { blockBar } from '../charts'
 
 /** The elements of the surface that draws the pane; Svg only where the surface draws charts. */
@@ -33,14 +33,13 @@ export type PaneData = {
   now: number
   /** Cost per local day across sessions, from the store. */
   daily: Readonly<Record<string, number>>
+  /** The account's rate-limit windows, as the sessions on this computer share them in the store. */
+  account: AccountLimits
   /** The pane body's width in cells of the surface's code font. */
   columns: number
   rows: number
   /** The running main turn, or null between turns. */
   live: LiveTurn | null
-  /** Time left before the prompt cache of the last main turn expires; null while a turn runs or before the first ends. */
-  cacheLeftMs: number | null
-  cacheTtlMs: number
   /** The token count at which auto-compaction runs; null when it is off or not read yet. */
   compactAt: number | null
   /** How long the running main compaction has run; null when none runs. */

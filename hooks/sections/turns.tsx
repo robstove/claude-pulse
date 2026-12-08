@@ -1,10 +1,10 @@
 import type { Metrics, TurnRecord } from '../../types'
-import { FONT, HEX, esc, fmtMs, fmtNum, fmtUsd, plural, sparkline, svg } from '../charts'
-import { toolLabel } from '../label'
+import { FONT, HEX, esc, fmtMs, fmtUsd, plural, sparkline, svg } from '../charts'
+import { cut, toolLabel } from '../label'
 import type { LiveStep, LiveTurn, Section, Ui } from './ui'
 
 /** Turn time over cost per turn on one x-axis, newest at the right; a turn of unknown cost draws a stub to keep the column. */
-const turnsSvg = (w: number, done: readonly TurnRecord[], firstTurn: number, live: LiveTurn | null): string => {
+const turnsSvg = (w: number, done: readonly TurnRecord[], live: LiveTurn | null): string => {
   // The running turn draws as one more column, faded, with no cost yet.
   const turns: readonly TurnRecord[] = live
     ? [...done, { ms: live.ms, inputTokens: 0, outputTokens: 0, costUsd: null, contextPct: null, toolCalls: live.toolCalls, isAborted: false, reason: '' }]
@@ -33,16 +33,8 @@ const turnsSvg = (w: number, done: readonly TurnRecord[], firstTurn: number, liv
     const ch = t.costUsd === null || maxCost === 0 ? 2 : Math.max(2, (t.costUsd / maxCost) * costH)
     const costFill = t.costUsd === null ? HEX.track : HEX.cost
     const isLive = live !== null && i === turns.length - 1
-    const title = isLive
-      ? `Turn ${firstTurn + i}: running for ${fmtMs(t.ms)}, ${t.toolCalls} tool calls so far`
-      : `Turn ${firstTurn + i}: ${fmtMs(t.ms)}` +
-        (t.costUsd !== null ? `, ${fmtUsd(t.costUsd)}` : ', cost unknown') +
-        `, ${t.toolCalls} tool calls, ${fmtNum(t.inputTokens)} in / ${fmtNum(t.outputTokens)} out` +
-        (t.contextPct !== null ? `, context ${t.contextPct}%` : '') +
-        (t.isAborted ? ', interrupted' : '')
     return (
-      `<g${isLive ? ' opacity="0.55"' : ''}><title>${esc(title)}</title>` +
-      `<rect x="${(x - 1.5).toFixed(1)}" width="${(bw + 3).toFixed(1)}" height="${h}" fill="transparent"/>` +
+      `<g${isLive ? ' opacity="0.55"' : ''}>` +
       `<rect x="${x.toFixed(1)}" y="${(timeH - 1 - th).toFixed(1)}" width="${bw.toFixed(1)}" height="${th.toFixed(1)}" rx="1.5" fill="${timeFill}"/>` +
       `<rect x="${x.toFixed(1)}" y="${(h - 1 - ch).toFixed(1)}" width="${bw.toFixed(1)}" height="${ch.toFixed(1)}" rx="1.5" fill="${costFill}"/></g>`
     )
@@ -96,7 +88,8 @@ export const stillWhenReduced = (selectors: string): string => `@media (prefers-
 
 const STEP_COLOR = { request: HEX.accent, tool: HEX.muted, compact: HEX.cost } as const
 
-const wholeSeconds = (ms: number): string => fmtMs(Math.max(1000, Math.floor(ms / 1000) * 1000))
+/** A running time in whole seconds, never under one, so a clock that redraws each second shows no milliseconds. */
+export const wholeSeconds = (ms: number): string => fmtMs(Math.max(1000, Math.floor(ms / 1000) * 1000))
 
 /** What the running turn does now: its newest open step and how long it has run, or how long it went quiet past the limit. */
 export const liveStatus = (live: LiveTurn): { open: LiveStep | undefined; stalled: boolean; now: string; counts: string } => {
@@ -105,7 +98,7 @@ export const liveStatus = (live: LiveTurn): { open: LiveStep | undefined; stalle
   // writes is put to the classifier: it shows as running, and never as a stall, since its wait may be the person's.
   const waiting = open?.waits === true
   const stalled = !waiting && live.stallMs > 0 && live.quietMs >= live.stallMs
-  const what = open === undefined ? 'Working' : `${toolLabel(open.name)}${open.detail !== '' ? ` · ${open.detail.length > 40 ? `${open.detail.slice(0, 39)}…` : open.detail}` : ''}`
+  const what = open === undefined ? 'Working' : `${toolLabel(open.name)}${open.detail !== '' ? ` · ${cut(open.detail, 40)}` : ''}`
   const since = open === undefined ? Math.max(0, ...live.steps.map(s => s.toMs ?? 0)) : open.fromMs
   const quiet = !waiting && live.quietMs >= QUIET_SHOW_MS ? ` · quiet ${wholeSeconds(live.quietMs)}` : ''
   const now = stalled ? `${what} · quiet ${wholeSeconds(live.quietMs)}` : `${what} · running ${wholeSeconds(live.ms - since)}${quiet}`
@@ -116,7 +109,8 @@ export const liveStatus = (live: LiveTurn): { open: LiveStep | undefined; stalle
 
 // The running turn on its own time axis: requests blue, tool calls grey, compactions purple. The open step is green with a
 // shimmer and a pulsing dot; past the stall limit it is amber and still, so motion means work.
-// Between turns (`idleText` given) it shows the last turn's steps faded under a grey still dot, in the same space, so nothing below moves.
+// Between turns (`idleText` given) it shows the last turn's steps faded, with a grey still dot, in the same space, so nothing below moves.
+// The line that names the turn stands above the bar: under the section's heading, a bar with its name below it read as all the turns.
 export const stripSvg = (w: number, live: LiveTurn, idleText?: string): string => {
   const idle = idleText !== undefined
   const status = liveStatus(live)
@@ -125,6 +119,9 @@ export const stripSvg = (w: number, live: LiveTurn, idleText?: string): string =
   const still = idle || stalled
   const total = Math.max(1, live.ms)
   const h = 38
+  // The dot's ring grows to 10px around it, so this far down the top edge cuts off only its faintest end.
+  const dotY = 10
+  const barY = h - 14
   const x = (ms: number) => (Math.min(ms, total) / total) * w
   // Running is green, the pane's healthy colour: an orange step read as a failure beside the red of failed calls.
   const color = idle ? HEX.muted : stalled ? HEX.warn : HEX.ok
@@ -134,7 +131,7 @@ export const stripSvg = (w: number, live: LiveTurn, idleText?: string): string =
       const x0 = x(s.fromMs)
       const width = Math.max(2, x(s.toMs ?? total) - x0 - 1)
       const fill = s.toMs === null ? color : STEP_COLOR[s.kind]
-      return `<rect x="${x0.toFixed(1)}" y="3" width="${width.toFixed(1)}" height="8" rx="2" fill="${fill}"${idle ? ' opacity="0.45"' : ''}/>`
+      return `<rect x="${x0.toFixed(1)}" y="${barY + 3}" width="${width.toFixed(1)}" height="8" rx="2" fill="${fill}"${idle ? ' opacity="0.45"' : ''}/>`
     })
   let current = ''
   if (open !== undefined) {
@@ -142,31 +139,31 @@ export const stripSvg = (w: number, live: LiveTurn, idleText?: string): string =
     const ow = Math.max(4, w - x0)
     const gw = Math.max(16, ow * 0.45)
     current =
-      `<clipPath id="now"><rect x="${x0.toFixed(1)}" y="0" width="${ow.toFixed(1)}" height="14" rx="3"/></clipPath>` +
-      `<rect x="${x0.toFixed(1)}" y="0" width="${ow.toFixed(1)}" height="14" rx="3" fill="${color}"/>` +
+      `<clipPath id="now"><rect x="${x0.toFixed(1)}" y="${barY}" width="${ow.toFixed(1)}" height="14" rx="3"/></clipPath>` +
+      `<rect x="${x0.toFixed(1)}" y="${barY}" width="${ow.toFixed(1)}" height="14" rx="3" fill="${color}"/>` +
       (still
         ? ''
         : `<style>${sweepCss('sweep', gw, ow, live.ms)}</style>` +
-          `<g clip-path="url(#now)"><rect class="sweep" x="${x0.toFixed(1)}" y="0" width="${gw.toFixed(1)}" height="14" fill="url(#shine)"/></g>`)
+          `<g clip-path="url(#now)"><rect class="sweep" x="${x0.toFixed(1)}" y="${barY}" width="${gw.toFixed(1)}" height="14" fill="url(#shine)"/></g>`)
   }
   const dot = still
-    ? `<circle cx="4" cy="28" r="4" fill="${color}"/>`
+    ? `<circle cx="4" cy="${dotY}" r="4" fill="${color}"/>`
     : `<style>@keyframes ring{from{transform:scale(1);opacity:.6}to{transform:scale(2.6);opacity:0}}` +
       `.ring{transform-box:fill-box;transform-origin:center;animation:ring ${PULSE_MS}ms cubic-bezier(.16,1,.3,1) infinite;${phase(live.ms)}}` +
       `${stillWhenReduced('.ring,.sweep')}</style>` +
-      `<circle class="ring" cx="4" cy="28" r="4" fill="${color}"/><circle cx="4" cy="28" r="4" fill="${color}"/>`
+      `<circle class="ring" cx="4" cy="${dotY}" r="4" fill="${color}"/><circle cx="4" cy="${dotY}" r="4" fill="${color}"/>`
   return svg(
     w,
     h,
     `<defs>${shineDef('shine')}</defs>` +
-      `<rect width="${w}" height="14" rx="3" fill="${HEX.track}"/>` +
+      `<rect y="${barY}" width="${w}" height="14" rx="3" fill="${HEX.track}"/>` +
       // The open step first: a step that ended while it ran draws over it.
       current +
       closed.join('') +
       dot +
-      `<text x="14" y="32" fill="${color}" font-size="11" font-weight="600" ${FONT}>${esc(now)}</text>` +
+      `<text x="14" y="${dotY + 4}" fill="${color}" font-size="11" font-weight="600" ${FONT}>${esc(now)}</text>` +
       (live.steps.length > 0 || !idle
-        ? `<text x="${w}" y="32" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>${esc(counts)}</text>`
+        ? `<text x="${w}" y="${dotY + 4}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>${esc(counts)}</text>`
         : ''),
   )
 }
@@ -175,7 +172,7 @@ export const stripSvg = (w: number, live: LiveTurn, idleText?: string): string =
 const liveStrip = (ui: Ui, live: LiveTurn | null, last: { ms: number; steps: LiveStep[] } | null, m: Metrics) => {
   if (live === null) {
     const past: LiveTurn = { ms: last?.ms ?? 0, toolCalls: 0, steps: last?.steps ?? [], quietMs: 0, stallMs: 0 }
-    // The turn's own duration, as the hint and the header show it, not the hook's clock readings; its cost when it is known.
+    // The turn's own duration, as the header shows it, not the hook's clock readings; its cost when it is known.
     const cost = m.turns.at(-1)?.costUsd ?? null
     // The header already says Idle, so the strip names only the last turn; a turn with no steps (/compact) still counts.
     const idle = m.mainTurns > 0 ? `Last turn ${fmtMs(m.lastTurnMs)}${cost !== null ? ` · ${fmtUsd(cost)}` : ''}` : 'No turn yet'
@@ -223,7 +220,6 @@ export const turns: Section = (ui, { m, live, lastTurn }) => {
   const { Text } = ui
   const avgMs = m.mainTurns > 0 ? m.turnMsTotal / m.mainTurns : 0
   const costPending = m.turns.length > 0 && m.turns.every(t => t.costUsd === null)
-  const firstTurn = m.mainTurns - m.turns.length + 1
   return ui.section(
     'Turns',
     // The pane's header shows the running time beside its dot, so this line keeps the summary at all times.
@@ -234,7 +230,7 @@ export const turns: Section = (ui, { m, live, lastTurn }) => {
       liveStrip(ui, live, lastTurn, m),
       toolTimeLine(ui, live, lastTurn),
       ui.Svg ? (
-        ui.chart(turnsSvg(ui.px, m.turns, firstTurn, live), `Turn time and cost, last ${fmtMs(m.lastTurnMs)}`)
+        ui.chart(turnsSvg(ui.px, m.turns, live), `Turn time and cost, last ${fmtMs(m.lastTurnMs)}`)
       ) : (
         <Text color="suggestion">{sparkline([...m.turns.map(t => t.ms), ...(live ? [live.ms] : [])].slice(-ui.cells)) || 'No turns yet'}</Text>
       ),

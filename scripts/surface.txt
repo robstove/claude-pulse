@@ -18,6 +18,7 @@ hook command.run
 hook prompt.submit
 hook session.compact
 hook session.end
+hook session.measure
 hook session.start
 hook tool.call
 hook tool.check

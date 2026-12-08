@@ -1,7 +1,7 @@
 {
   "name": "pulse",
   "version": "0.7.9",
-  "description": "Live session metrics for Claude Code: cost, rate limits, context, turns, tokens, tools, subagents, files, and daily history in a pane and the prompt hint",
+  "description": "Live session metrics for Claude Code: cost, rate limits, context, turns, tokens, tools, subagents, files, and daily history in a pane",
   "types": "./types/index.d.ts",
   "userConfig": {
     "warnAt": {
@@ -16,12 +16,6 @@
       "default": 90,
       "description": "The fill, in percent, at which the context and rate-limit meters turn red. Must be above Amber at and at most 100."
     },
-    "cacheMinutes": {
-      "type": "number",
-      "title": "Cache minutes",
-      "default": 0,
-      "description": "How long the prompt cache lasts, in minutes. 0 guesses: 60 on a subscription, 5 with an API key."
-    },
     "stallMinutes": {
       "type": "number",
       "title": "Stall alert after",
@@ -32,7 +26,7 @@
       "type": "number",
       "title": "Daily budget",
       "default": 0,
-      "description": "Today's spend in dollars, across all sessions, at which a band above the prompt warns: from 80%, and in red from 100%. 0 turns the band off."
+      "description": "Today's spend in dollars, across all sessions, that the History section measures against: amber from 80%, red from 100%. 0 turns it off."
     },
     "sections": {
       "type": "string",
