@@ -319,7 +319,7 @@ test('a cost reads in dollars and cents, and in four decimals under one cent', a
 
 test("a chart's label column is as wide as its longest label, between the Limits labels' width and a third of the chart", async () => {
   expect(labelColW(['Bash', 'Edit'], 368)).toBe(56)
-  expect(labelColW(['sonnet-5-5'], 368)).toBe(74)
+  expect(labelColW(['sonnet-5-5'], 368)).toBe(80)
   expect(labelColW(['a-tool-name-of-18-c'], 368)).toBe(118)
 })
 

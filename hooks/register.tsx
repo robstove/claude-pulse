@@ -255,6 +255,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const table = $.ui.resolve(e)
     const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
+    const Client = e.surface === 'desktop' && 'Client' in table ? table.Client : undefined
     const pane = await quietly(async () => {
       const usage = await $.session.usage()
       const now = await $.clock.now()
@@ -266,7 +267,7 @@ export const register: Register = (on, options) => {
       const q = quiet(now)
 
       return drawPane(
-        { Box: table.Box, Text: table.Text, Svg },
+        { Box: table.Box, Text: table.Text, Svg, Client, hasHoverCards: e.surface === 'vscode' },
         {
           m,
           usage,

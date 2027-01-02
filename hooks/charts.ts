@@ -1,4 +1,7 @@
+import { cut } from './label'
 import { levels } from './state'
+
+export { fmtMs, fmtNum, fmtUsd, plural } from './format'
 
 // The helpers every pane section shares; each section's own chart lives in its file under sections/.
 
@@ -15,7 +18,8 @@ export const HEX = {
   cacheWrite: '#a371f7',
   input: '#58a6ff',
   output: '#f0883e',
-  muted: '#8b949e',
+  // 4.5:1 on the dark pane and 3.7:1 on white; one grey cannot reach 4.5:1 on both.
+  muted: '#7d8590',
   track: 'rgba(139,148,158,0.18)',
   rule: 'rgba(139,148,158,0.35)',
 } as const
@@ -25,8 +29,12 @@ export const THEME = { ok: 'success', warn: 'warning', bad: 'error' } as const
 
 export const FONT = 'font-family="system-ui,-apple-system,Segoe UI,sans-serif"'
 
-/** The width of the widest of `texts` at 11px, at 0.6em a character (a tabular digit's width), so a column holds its longest entry. */
-export const textW = (texts: readonly string[], fontPx = 11): number => Math.ceil(Math.max(0, ...texts.map(t => t.length)) * fontPx * 0.6)
+// Chart text at the size of the captions around it, and its axis names one step smaller.
+export const TEXT_PX = 12
+export const SMALL_PX = 11
+
+/** The width of the widest of `texts` at TEXT_PX, at 0.6em a character (a tabular digit's width), so a column holds its longest entry. */
+export const textW = (texts: readonly string[], fontPx = TEXT_PX): number => Math.ceil(Math.max(0, ...texts.map(t => t.length)) * fontPx * 0.6)
 
 // The label column of a chart with a bar per row: wide enough for `5-hour`, and for most tool names.
 const LABEL_W = 56
@@ -35,32 +43,29 @@ const LABEL_W = 56
  * third of the chart. Short labels leave the width to the bars, and the bars of each section start at the same place. */
 export const labelColW = (labels: readonly string[], w: number): number => Math.max(LABEL_W, Math.min(132, Math.round(w * 0.32), textW(labels) + 8))
 
-export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
-
-export const fmtNum = (n: number): string =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}k` : `${Math.round(n)}`
-
-export const fmtMs = (ms: number): string => {
-  if (ms < 1_000) return `${Math.round(ms)}ms`
-  const s = Math.round(ms / 1_000)
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m ${s % 60}s`
-  const h = Math.floor(m / 60)
-  // Past two days the hours read better as days, as a reset or an elapsed week does.
-  return h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`
-}
-
-/** Dollars and cents; four decimals under one cent, so a small cost never reads as $0.00. */
-export const fmtUsd = (usd: number): string => `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`
-
 export const level = (value: number): 'ok' | 'warn' | 'bad' => (value >= levels.alertAt ? 'bad' : value >= levels.warnAt ? 'warn' : 'ok')
+
+/** A meter's fill: blue while calm, because green in the pane means that work runs; amber and red keep their warning meaning. */
+export const meterHex = (value: number): string => (level(value) === 'ok' ? HEX.calm : HEX[level(value)])
+export const meterTheme = (value: number) => (level(value) === 'ok' ? 'suggestion' : THEME[level(value)])
+
+/** `label` cut to a label column `colW` wide, so it never runs under the bar beside it. */
+export const fitLabel = (label: string, colW: number): string => cut(label, Math.max(4, Math.floor((colW - 4) / 6.3)))
+
+/** The corner radius of a bar 8px high: a bar narrower than its height keeps round ends and not a sliver's points. */
+export const barR = (width: number): string => Math.min(4, width / 2).toFixed(1)
 
 export const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 export const svg = (w: number, h: number, body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`
+
+/** The size `svg` wrote into a chart. */
+export const svgSize = (source: string): { width: number; height: number } | null => {
+  const [, w, h] = /^<svg [^>]*?width="([\d.]+)" height="([\d.]+)"/.exec(source) ?? []
+  return w === undefined || h === undefined ? null : { width: Number(w), height: Number(h) }
+}
 
 /** One bar split by share. */
 export const stackSvg = (w: number, parts: readonly { value: number; color: string }[]): string => {

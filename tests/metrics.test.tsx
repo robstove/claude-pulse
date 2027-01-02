@@ -105,9 +105,10 @@ test('each window inside its budget fills in blue, and turns amber past the warn
   const { state } = engine(on)
   const limitsChart = async () => {
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    const chart = (await ui.findAll({ type: 'Svg' })).find(c => String(c.props.alt).startsWith('Rate limits'))
+    // One chart per window.
+    const charts = (await ui.findAll({ type: 'Svg' })).filter(c => String(c.props.alt).startsWith('Rate limits'))
     await ui.unmount()
-    return String(chart?.props.source)
+    return charts.map(c => String(c.props.source)).join('')
   }
   state.limits = [{ kind: 'five_hour', percentUsed: 30 }, { kind: 'seven_day', percentUsed: 10 }]
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -140,8 +141,8 @@ test('the limits section projects when a window fills at this pace', async ($, o
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: /^5-hour full in ~2h 0m/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^5-hour: resets in 2h 40m · \+30\.0 pts\/h/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^7-day: no reset time · \+0\.0 pts\/h/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Resets in 2h 40m · \+30\.0 pts\/h/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^No reset time · \+0\.0 pts\/h/ })).toBeDefined()
     await ui.unmount()
   }
 })
@@ -159,7 +160,10 @@ test('the first turn has a cost, and each turn adds its cost to the day', async 
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^today \$0\.30 · 7 days \$0\.30/ })).toBeDefined()
-  expect(await ui.find({ type: 'Svg' })).toBeDefined()
+  const charts = await ui.findAll({ type: 'Svg' })
+  expect(charts.length).toBeGreaterThan(3)
+  // A chart with no height of its own collapses while it loads, and the desktop app then scrolls the pane back up.
+  for (const c of charts) expect([c.props.alt, Number(c.props.width) > 0 && Number(c.props.height) > 0]).toEqual([c.props.alt, true])
   await ui.unmount()
 })
 
@@ -256,7 +260,7 @@ test('a new reset time starts the pace again, though the fill did not drop', asy
   await turn($, 't3')
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^5-hour: resets in .* · \+30\.0 pts\/h/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Resets in .* · \+30\.0 pts\/h/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -362,8 +366,8 @@ test('each window shows how far it is past or short of an even spread, with a ma
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: /^5-hour: resets in 3h 0m · pace after 10 min · 10 pts under even pace$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^7-day: resets in .* · 4 pts over even pace$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Resets in 3h 0m · pace after 10 min · 10 pts under even pace$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Resets in .* · 4 pts over even pace$/ })).toBeDefined()
     await ui.unmount()
   }
   // The caret sits under the 12th of the 30 bar cells, 40% of the way; the 7-day caret under the 25th, 6 of 7 days in.

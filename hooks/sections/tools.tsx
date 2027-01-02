@@ -1,30 +1,39 @@
 import type { Metrics, ToolStat } from '../../types'
-import { FONT, HEX, blockBar, esc, fmtMs, labelColW, svg, textW } from '../charts'
+import { FONT, HEX, TEXT_PX, barR, blockBar, esc, fitLabel, fmtMs, labelColW, svg, textW } from '../charts'
 import { cut, toolLabel } from '../label'
 import type { Section, Ui } from './ui'
 
-/** One row per tool: total time as the bar, the error share as a red tail, count and time at the right. */
+const SHOWN = 12
+
+/** One row per tool: total time as the bar, the error share as a red tail, and the count and the time in a column each. */
 const toolsSvg = (w: number, tools: readonly [string, ToolStat][]): string => {
   const rowH = 20
   const label = (name: string) => cut(toolLabel(name), 18)
   const labelW = labelColW(tools.map(([name]) => label(name)), w)
-  const stat = (s: ToolStat) => `${s.count}× ${s.waited === s.count ? 'approval' : fmtMs(s.ms)}`
-  const statW = Math.max(48, textW(tools.map(([, s]) => stat(s))))
+  const time = (s: ToolStat) => (s.waited === s.count ? 'approval' : fmtMs(s.ms))
+  const timeW = textW(tools.map(([, s]) => time(s))) + 6
+  const statW = Math.max(48, timeW + textW(tools.map(([, s]) => `${s.count}×`)))
   const barW = w - labelW - statW - 8
   const max = Math.max(1, ...tools.map(([, s]) => s.ms))
   const rows = tools.map(([name, s], i) => {
     const y = i * rowH
-    const bw = Math.max(3, (s.ms / max) * barW)
+    // A tool with no measured time (each call was put to approval) leaves its track empty.
+    const bw = s.ms > 0 ? Math.max(3, (s.ms / max) * barW) : 0
     const errW = s.count > 0 ? (s.errors / s.count) * bw : 0
+    const bar = `x="${labelW}" y="${y + 6}" width="${bw.toFixed(1)}" height="8" rx="${barR(bw)}"`
+    const stat = (x: number, text: string) =>
+      `<text x="${x}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="${TEXT_PX}" font-variant-numeric="tabular-nums" ${FONT}>${esc(text)}</text>`
     return (
-      `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="11" ${FONT}>${esc(label(name))}</text>` +
+      `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="${TEXT_PX}" ${FONT}>${esc(fitLabel(label(name), labelW))}</text>` +
       `<rect x="${labelW}" y="${y + 6}" width="${barW}" height="8" rx="4" fill="${HEX.track}"/>` +
-      `<rect x="${labelW}" y="${y + 6}" width="${bw.toFixed(1)}" height="8" rx="4" fill="${HEX.accent}"/>` +
+      (bw > 0 ? `<rect ${bar} fill="${HEX.accent}"/>` : '') +
       (errW > 0
-        ? `<rect x="${(labelW + bw - errW).toFixed(1)}" y="${y + 6}" width="${Math.max(errW, 3).toFixed(1)}" height="8" rx="4" fill="${HEX.bad}"/>`
+        ? // The bar's own shape cuts the tail, so it stays inside the bar however short that is.
+          `<clipPath id="t${i}"><rect ${bar}/></clipPath>` +
+          `<rect clip-path="url(#t${i})" x="${(labelW + bw - Math.max(errW, 2)).toFixed(1)}" y="${y + 6}" width="${Math.max(errW, 2).toFixed(1)}" height="8" fill="${HEX.bad}"/>`
         : '') +
-      `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>` +
-      `${esc(stat(s))}</text>`
+      stat(w - timeW, `${s.count}×`) +
+      stat(w, time(s))
     )
   })
   return svg(w, Math.max(rowH, tools.length * rowH), rows.join(''))
@@ -67,6 +76,9 @@ const statusLine = (ui: Ui, m: Metrics) => {
   )
 }
 
+// Wide enough for `59m 59s` in the terminal, where a share of the pane was not.
+const SLOW_COLUMNS = 7
+
 const slowestLines = (ui: Ui, m: Metrics) => {
   const slow = m.slowest.slice(0, 3)
   if (slow.length === 0) return null
@@ -78,7 +90,7 @@ const slowestLines = (ui: Ui, m: Metrics) => {
       </Text>
       {slow.map(c => (
         <Box flexDirection="row" columnGap="sm">
-          <Box width="12%">
+          <Box width={SLOW_COLUMNS} flexShrink={0}>
             <Text size="caption" tabular>
               {fmtMs(c.ms)}
             </Text>
@@ -100,7 +112,7 @@ export const tools: Section = (ui, { m, rows }) => {
   // A tool whose every call was refused ran no call, so it gets no row; the Tools line counts its refusals.
   const list = Object.entries(m.byTool)
     .filter(([, s]) => s.count > 0)
-    .sort((a, b) => b[1].ms - a[1].ms)
+    .sort((a, b) => b[1].ms - a[1].ms || b[1].count - a[1].count)
   const meta = `${m.toolCalls + m.toolRefusals} calls · ${fmtMs(m.toolMsTotal)}`
   const status = statusLine(ui, m)
   if (list.length === 0) {
@@ -111,10 +123,11 @@ export const tools: Section = (ui, { m, rows }) => {
       status,
     ])
   }
-  if (ui.Svg) return ui.section('Tools', meta, [ui.chart(toolsSvg(ui.px, list.slice(0, 12)), `Time per tool, ${list.length} tools`), status, slowestLines(ui, m)])
+  if (ui.Svg) return ui.section('Tools', meta, [ui.chart(toolsSvg(ui.px, list.slice(0, SHOWN)), `Time per tool, ${list.length} tools`), ui.more(list.length, SHOWN, 'tool'), status, slowestLines(ui, m)])
   const top = list[0]?.[1].ms || 1
+  const shown = Math.max(3, rows - 24)
   return ui.section('Tools', meta, [
-    ...list.slice(0, Math.max(3, rows - 24)).map(([name, s]) => (
+    ...list.slice(0, shown).map(([name, s]) => (
       <Text>
         <Text dimColor>{toolLabel(name).slice(0, 13).padEnd(14)}</Text>
         <Text color={s.errors > 0 ? 'error' : 'suggestion'}>{blockBar(s.ms / top, 12)[0].padEnd(13)}</Text>
@@ -123,6 +136,7 @@ export const tools: Section = (ui, { m, rows }) => {
         </Text>
       </Text>
     )),
+    ui.more(list.length, shown, 'tool'),
     status,
     slowestLines(ui, m),
   ])

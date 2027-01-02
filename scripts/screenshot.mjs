@@ -13,9 +13,12 @@ const MARK = 'PULSE_SCREENSHOT '
 // The header shows the plugin version, not the commit: a commit id would change the picture on every push.
 const VERSION = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8')).version
 
+// A cell of the desktop app's pane, in pixels.
+const CELL = 416 / 55
+const ROW = 17
 const GAP = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 }
 const SIZE = { title: [22, 600], heading: [16, 600], body: [14, 400], footnote: [13, 400], caption: [12, 400] }
-const COLOR = { success: '#3fb950', warning: '#d29922', error: '#f85149', suggestion: '#58a6ff', claude: '#d97757' }
+const COLOR = { success: '#3fb950', warning: '#d29922', error: '#f85149', suggestion: '#58a6ff', claude: '#d97757', promptBorder: '#444c56' }
 const TEXT = '#e6e6e6'
 const MUTED = '#8b949e'
 const BACKGROUND = '#1e1e1e'
@@ -48,12 +51,29 @@ const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
 const gap = v => (typeof v === 'number' ? v : (GAP[v] ?? 0))
 const length = v => (typeof v === 'number' ? `${v}px` : v)
 
+// A surface module's tree: Boxes placed in cells, with Text in them.
+function placed(node) {
+  if (node === null || node === undefined || node === false) return ''
+  if (Array.isArray(node)) return node.map(placed).join('')
+  if (node.type !== 'Box') return html(node)
+  const p = node.props ?? {}
+  const style = [
+    `position:${p.position ?? 'relative'}`,
+    ...['left', 'width'].map(k => (p[k] === undefined ? '' : `${k}:${p[k] * CELL}px`)),
+    ...['top', 'height'].map(k => (p[k] === undefined ? '' : `${k}:${p[k] * ROW}px`)),
+    p.backgroundColor ? `background:${COLOR[p.backgroundColor] ?? p.backgroundColor}` : '',
+  ]
+  return `<div style="${style.filter(Boolean).join(';')}">${placed(node.children ?? [])}</div>`
+}
+
+let turnsTree
 function html(node, inText = false) {
   if (node === null || node === undefined || node === false) return ''
   if (typeof node === 'string' || typeof node === 'number') return esc(node)
   if (Array.isArray(node)) return node.map(n => html(n, inText)).join('')
   const p = node.props ?? {}
   const kids = node.children ?? []
+  if (node.type === 'Client') return placed(turnsTree)
   // The Svg source goes in raw: it is markup that Pulse's own chart code builds, never text from a session.
   // With no size props the app fits the chart to its slot's width at the markup's aspect; the box does the same here.
   if (node.type === 'Svg') {
@@ -72,6 +92,8 @@ function html(node, inText = false) {
     ]
     return `<span style="${style.filter(Boolean).join(';')}">${html(kids, true)}</span>`
   }
+  // A layer over a chart shows only under the pointer, so a still picture leaves it out.
+  if (p.position === 'absolute') return ''
   const style = [
     'display:flex',
     `flex-direction:${p.flexDirection ?? 'row'}`,
@@ -81,7 +103,9 @@ function html(node, inText = false) {
     p.gap !== undefined ? `gap:${gap(p.gap)}px` : '',
     p.columnGap !== undefined ? `column-gap:${gap(p.columnGap)}px` : '',
     p.rowGap !== undefined ? `row-gap:${gap(p.rowGap)}px` : '',
-    p.width !== undefined ? `width:${length(p.width)};flex:none` : '',
+    p.flexShrink !== undefined ? `flex-shrink:${p.flexShrink}` : '',
+    // A Box's numeric width counts cells, not pixels.
+    p.width !== undefined ? `width:${typeof p.width === 'number' ? `${p.width * CELL}px` : p.width};flex:none` : '',
   ]
   return `<div style="${style.filter(Boolean).join(';')}">${html(kids)}</div>`
 }
@@ -103,7 +127,9 @@ const { chromium } = await import('playwright')
 const browser = await chromium.launch(process.env.PULSE_BROWSER ? { channel: process.env.PULSE_BROWSER } : {})
 try {
   const tab = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 448, height: 800 } })
-  await tab.setContent(page(drawnTree()))
+  const { pane, turns } = drawnTree()
+  turnsTree = turns
+  await tab.setContent(page(pane))
   writeFileSync(out, await tab.locator('#pane').screenshot())
   console.log(`wrote ${out}`)
 } finally {

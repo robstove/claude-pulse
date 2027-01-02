@@ -70,7 +70,7 @@ test("a new session shows the account's windows and their pace before its own fi
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^5-hour: resets in 2h 0m · \+20\.0 pts\/h/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Resets in 2h 0m · \+20\.0 pts\/h/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: 'Read 12m ago in another session.' })).toBeDefined()
   await pane.unmount()
 })
@@ -87,7 +87,7 @@ test("a turn's reading joins the shared windows, and the pace runs from their fi
   expect(store.get('limits')).toEqual({ five_hour: { start, last: { at: state.now, pct: 25 }, resetsAt } })
   // 15 points in the half hour since another session's first reading, with no 10 minutes of this session's own.
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^5-hour: resets in 2h 0m · \+30\.0 pts\/h/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Resets in 2h 0m · \+30\.0 pts\/h/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^Read / })).toBeUndefined()
   await pane.unmount()
 })
@@ -100,7 +100,7 @@ test("another account's window never shows in place of this session's own, and t
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^5-hour: resets in 2h 0m · pace after 10 min/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Resets in 2h 0m · pace after 10 min/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^Read / })).toBeUndefined()
   await pane.unmount()
 
@@ -121,7 +121,7 @@ test('a window that moves joins the shared windows at once, in a turn or between
   await measure(['rateLimits'])
   expect(store.get('limits')).toEqual({ five_hour: { start, last: { at: state.now, pct: 26 }, resetsAt } })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^5-hour: resets in 2h 0m · \+32\.0 pts\/h/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Resets in 2h 0m · \+32\.0 pts\/h/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^Read / })).toBeUndefined()
   await pane.unmount()
 

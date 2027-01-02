@@ -36,7 +36,7 @@ test('the pane header dot breathes and rings green while a turn runs, is amber a
   }
   const idle = await header('Idle')
   expect(idle.alt).toBe('Nothing running')
-  expect(idle.source).toContain('#8b949e')
+  expect(idle.source).toContain('#7d8590')
   expect(idle.source).not.toContain('class="ring"')
   expect(idle.color).toBeUndefined()
   await $.turn.start({ text: 'hi', turnId: 't1' })
