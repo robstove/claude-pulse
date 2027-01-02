@@ -1,7 +1,7 @@
 import type { Metrics, TurnRecord } from '../../types'
 import { FONT, HEX, SMALL_PX, TEXT_PX, esc, fmtMs, fmtNum, fmtUsd, plural, sparkline, svg } from '../charts'
 import { cut, toolLabel } from '../label'
-import { POINTER_ROWS } from './turns-pointer'
+import { pointerRows } from './turns-pointer'
 import type { TurnPoint } from './turns-pointer'
 import type { LiveStep, LiveTurn, Section, Ui } from './ui'
 
@@ -113,7 +113,7 @@ const turnsChart = (ui: Ui, m: Metrics, live: LiveTurn | null) => {
         module="./turns-pointer.tsx"
         props={{ points, gutter: GUTTER / ui.px, start: start / ui.px, slot: slot / ui.px, columns: ui.columns }}
         width="100%"
-        height={POINTER_ROWS}
+        height={pointerRows(ui.columns)}
       />
     )
   if (!ui.hasHoverCards) return chart

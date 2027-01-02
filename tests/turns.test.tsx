@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { pointerRows } from '../hooks/sections/turns-pointer'
 import { PANE } from './kit'
 import type { Dollar } from './kit'
 import { engine, runStep, step } from './live'
@@ -91,6 +92,49 @@ test('the desktop chart has every size in cells', async ($, on) => {
   for (const b of boxes((await ui.drawn({ in: 'turns-pointer' })) as unknown as Drawn)) {
     for (const size of [b.props?.width, b.props?.height]) if (size !== undefined) expect(typeof size).toBe('number')
   }
+  await ui.unmount()
+})
+
+test('a drag ends where the button comes up, and a lost release ends it too', async ($, on) => {
+  const { state } = engine(on)
+  step(on)
+  await session($, state, 4)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.resize({ columns: 100, rows: 5, in: 'turns-pointer' })
+  const range = (text: RegExp) => ui.find({ type: 'Text', text, in: 'turns-pointer' })
+
+  // The last move stood on turn 2, and the button came up on turn 3.
+  await ui.pointer({ type: 'down', button: 'left', ...at(3) })
+  await ui.pointer({ type: 'move', button: 'left', ...at(2) })
+  await ui.pointer({ type: 'up', button: 'left', ...at(1) })
+  await ui.pointer({ type: 'leave', x: 0, y: 0 })
+  expect(await range(/^Turns 1 to 3 /)).toBeDefined()
+
+  // A drag past the edge goes on while the button is held.
+  await ui.pointer({ type: 'down', button: 'left', ...at(3) })
+  await ui.pointer({ type: 'move', button: 'left', ...at(2) })
+  await ui.pointer({ type: 'leave', x: 0, y: 0 })
+  await ui.pointer({ type: 'move', button: 'left', ...at(1) })
+  expect(await range(/^Turns 1 to 3 /)).toBeDefined()
+  // With no release seen, a move with no button held leaves the range as it was.
+  await ui.pointer({ type: 'leave', x: 0, y: 0 })
+  await ui.pointer({ type: 'move', ...at(0) })
+  expect(await range(/^Turns 1 to 3 /)).toBeDefined()
+  await ui.unmount()
+})
+
+test('a narrow pane keeps room for the whole readout, and the room depends on the width alone', async ($, on) => {
+  expect(pointerRows(100)).toBeLessThan(pointerRows(46))
+  expect(pointerRows(46)).toBeLessThan(pointerRows(28))
+  const { state } = engine(on)
+  step(on)
+  await session($, state, 4)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const height = async () => (await ui.find({ type: 'Client' }))?.props.height
+  const before = await height()
+  await ui.pointer({ type: 'move', ...at(0), in: 'turns-pointer' } as never)
+  expect(await height()).toBe(before)
+  expect((await ui.find({ type: 'Text', text: /^Point at|^Turn/, in: 'turns-pointer' }))?.props.wrap).toBe('wrap')
   await ui.unmount()
 })
 

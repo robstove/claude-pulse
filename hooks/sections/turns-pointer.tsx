@@ -32,7 +32,14 @@ const TIME_ROWS = 2.4
 const LANE_GAP = 0.4
 const COST_ROWS = 1
 const CHART_ROWS = TIME_ROWS + LANE_GAP + COST_ROWS
-export const POINTER_ROWS = CHART_ROWS + 1.4
+// The longest readout, a range with every figure, runs to about this many characters, and a column holds about 1.2 of them.
+const READOUT_CHARS = 76
+const CHARS_PER_COLUMN = 1.2
+
+/** The region's height in rows: the chart, and as many lines as the longest readout takes in a pane `columns` wide. It depends on
+ * the width alone, so pointing at a turn never moves what stands below. */
+export const pointerRows = (columns: number): number =>
+  CHART_ROWS + 0.3 + 1.1 * Math.min(4, Math.max(1, Math.ceil(READOUT_CHARS / (Math.max(1, columns) * CHARS_PER_COLUMN))))
 
 /** `at` is the turn under the pointer. A range runs from the turn where the drag began, `from`, to `to`: it holds turn numbers
  * and not places, because the columns move left as turns end. */
@@ -72,10 +79,14 @@ export default function TurnsPointer(props: PointerProps, surface: ClientSurface
     const at = points[i]?.turn ?? null
     // A drag past either end holds the range at the end column.
     const nearest = points[Math.max(0, Math.min(points.length - 1, i))]?.turn ?? null
+    // A click leaves no range.
+    const ended = (to: number | null): State => (s.from === to ? { at, from: null, to: null, isDown: false } : { ...s, at, to, isDown: false })
     let next: State
     if (p.type === 'leave') next = { ...s, at: null }
     else if (p.type === 'down') next = p.button === 'left' ? { at, from: at, to: at, isDown: at !== null } : s
-    else if (p.type === 'up') next = s.from === s.to ? { at, from: null, to: null, isDown: false } : { ...s, at, isDown: false }
+    else if (p.type === 'up') next = s.isDown ? ended(nearest) : { ...s, at }
+    // The region holds the pointer for a whole drag, past its edges too. A move with no button held means the release was lost.
+    else if (p.type === 'move' && s.isDown && p.button === undefined) next = ended(s.to)
     else if (p.type === 'move') next = s.isDown ? { ...s, at, to: nearest } : { ...s, at }
     else next = s
     if (next.at !== s.at || next.from !== s.from || next.to !== s.to || next.isDown !== s.isDown) surface.setState(next)
@@ -108,7 +119,7 @@ export default function TurnsPointer(props: PointerProps, surface: ClientSurface
   const costTop = TIME_ROWS + LANE_GAP
   const text = range.length > 0 ? sumText(range) : point ? [`Turn ${point.turn}`, ...point.details].join(' · ') : 'Point at a turn for its details, or drag across turns to add them up'
   return (
-    <Box width={width} height={POINTER_ROWS}>
+    <Box width={width} height={pointerRows(props.columns)}>
       {/* The range lies under the bars, and the crosshair over them. */}
       {range[0] !== undefined && (
         <Box position="absolute" left={left(points.indexOf(range[0]))} top={0} width={range.length * slot} height={CHART_ROWS} backgroundColor="promptBorder" />
@@ -119,7 +130,7 @@ export default function TurnsPointer(props: PointerProps, surface: ClientSurface
       {points.map((p, i) => bar(i, costTop, COST_ROWS, p.cost, p.costColor))}
       {point && <Box position="absolute" left={left(index + 0.5) - LINE / 2} top={0} width={LINE} height={CHART_ROWS} backgroundColor={MARK} />}
       <Box position="absolute" left={0} top={CHART_ROWS + 0.3} width={width}>
-        <Text size="caption" dimColor={range.length === 0 && !point} tabular wrap="truncate-end">
+        <Text size="caption" dimColor={range.length === 0 && !point} tabular wrap="wrap">
           {text}
         </Text>
       </Box>
