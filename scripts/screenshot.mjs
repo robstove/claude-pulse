@@ -75,10 +75,10 @@ function html(node, inText = false) {
   const kids = node.children ?? []
   if (node.type === 'Client') return placed(turnsTree)
   // The Svg source goes in raw: it is markup that Pulse's own chart code builds, never text from a session.
-  // With no size props the app fits the chart to its slot's width at the markup's aspect; the box does the same here.
+  // The app draws a chart at its size props, shrunk to its slot's width where that is less; the box does the same here.
   if (node.type === 'Svg') {
     const size = p.width === undefined ? 'width:100%' : `width:${length(p.width)};height:${length(p.height)}`
-    return `<div class="chart" style="${size};flex:none">${p.source}</div>`
+    return `<div class="chart" style="${size};max-width:100%;flex:none">${p.source}</div>`
   }
   if (node.type === 'Text') {
     const [size, weight] = SIZE[p.size] ?? (inText ? [] : SIZE.body)
@@ -119,7 +119,7 @@ const page = tree => `<!doctype html><meta charset="utf-8"><style>
   header span { color: ${MUTED}; font-size: 12px; }
   main { padding: 16px; }
   svg { display: block; }
-  .chart svg { width: 100%; height: auto; }
+  .chart svg { width: 100%; height: 100%; }
 </style><div id="pane"><header>Pulse<span>v${esc(VERSION)} · made-up session</span></header><main>${html(tree)}</main></div>`
 
 const { chromium } = await import('playwright')

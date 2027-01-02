@@ -20,8 +20,8 @@ const turn = async ($: Dollar, state: ReturnType<typeof engine>['state'], i: num
   await $.turn.complete({ turnId: `t${i}`, answer: 'done', reason: 'answer', messages: [], durationMs: 10_000 } as never)
 }
 
-// With 100 cells over a chart 300px wide, 16 slots share the 266px right of the gutter: the newest column ends at cell 100.
-const SLOT = (266 / 300 / 16) * 100
+// With 100 cells over a chart 328px wide, 16 slots share the 294px right of the gutter: the newest column ends at cell 100.
+const SLOT = (294 / 328 / 16) * 100
 const cellOf = (fromRight: number) => 100 - (fromRight + 0.5) * SLOT
 const at = (fromRight: number) => ({ x: Math.floor(cellOf(fromRight)), y: 1, fine: { x: cellOf(fromRight), y: 1 } })
 

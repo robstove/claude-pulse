@@ -142,9 +142,34 @@ test('the limits section projects when a window fills at this pace', async ($, o
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: /^5-hour full in ~2h 0m/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^Resets in 2h 40m · \+30\.0 pts\/h/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^No reset time · \+0\.0 pts\/h/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^No reset time · pace after 1 day/ })).toBeDefined()
     await ui.unmount()
   }
+})
+
+test('the 7-day window warns only once its pace has a day of history', async ($, on) => {
+  const { state } = engine(on)
+  const start = state.now
+  const resetsAt = new Date(start + 6 * 24 * 3_600_000).toISOString()
+  const read = async (turnId: string, hours: number, percentUsed: number) => {
+    state.now = start + hours * 3_600_000
+    state.limits = [{ kind: 'seven_day', percentUsed, resetsAt }]
+    await $.turn.start({ text: 'hi', turnId })
+    await $.turn.complete({ answer: '', durationMs: 1_000, isAborted: false, turnId, reason: 'answer' })
+  }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await read('t1', 0, 3)
+  // 2 points in the first hour would fill the window in two days at that rate.
+  await read('t2', 1, 5)
+  const early = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await early.find({ type: 'Text', text: /full in/ })).toBeUndefined()
+  expect(await early.find({ type: 'Text', text: /pace after 1 day/ })).toBeDefined()
+  await early.unmount()
+  // 48 points in a day is 2 an hour: the last 49 take a day, and the reset is five days off.
+  await read('t3', 24, 51)
+  const late = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await late.find({ type: 'Text', text: /^7-day full in ~24h/ })).toBeDefined()
+  await late.unmount()
 })
 
 test('the first turn has a cost, and each turn adds its cost to the day', async ($, on) => {

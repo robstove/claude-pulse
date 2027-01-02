@@ -73,12 +73,13 @@ export type Ui = Kit & {
 /** One part of the pane, drawn from the figures; null or false when it has nothing to show. */
 export type Section = (ui: Ui, d: PaneData) => RenderElement | null | false
 
-// A chart scales to its slot's width, so drawing near that width keeps its text near its own size. The desktop app's columns
-// measured 7px to 9px each across pane widths, and about 7.4 at the width of a docked pane, where 8 drew text a size too small.
-const PX_PER_CELL = 7.5
+// A chart shrinks to its slot and never grows, so it is drawn at least as wide as the slot: a narrower one stops short of the
+// right edge. A column is as wide as the desktop app's code font, about 7.4px at its usual size, and a larger font up to 8px
+// still fills the slot. The slot can be a part of a column wider than its whole columns, so the chart has one more.
+const PX_PER_CELL = 8
 
 export const makeUi = ({ Box, Text, Svg, Client, hasHoverCards }: Kit, columns: number): Ui => {
-  const px = Math.max(220, Math.min(2_000, Math.floor(columns * PX_PER_CELL)))
+  const px = Math.max(220, Math.min(2_000, (columns + 1) * PX_PER_CELL))
   const cells = Math.max(16, columns - 2)
   const caption: Ui['caption'] = (text, color) => (
     <Text size="caption" dimColor={color === undefined} color={color} tabular>

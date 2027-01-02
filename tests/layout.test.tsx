@@ -51,7 +51,16 @@ test('no bar has a negative width, and no label runs under its bar, down to the 
       const bars = Math.min(...[...source.matchAll(/<rect x="(\d+)"/g)].map(r => Number(r[1])))
       const labels = [...source.matchAll(/<text x="0"[^>]*>([^<]*)</g)].map(t => t[1] ?? '')
       expect(labels.length).toBeGreaterThan(1)
-      expect(Math.max(...labels.map(l => l.length)) * 6.3).toBeLessThan(bars)
+      expect(Math.max(...labels.map(l => l.length)) * 6.8).toBeLessThan(bars)
+    }
+  }
+})
+
+test('a chart is at least as wide as its slot, so it reaches the right edge', async () => {
+  for (const columns of [30, 55, 120]) {
+    for (const cell of [7, 7.4, 8]) {
+      // The slot is the whole columns and nearly one more.
+      expect(makeUi({} as never, columns).px).toBeGreaterThan(columns * cell + cell - 0.1)
     }
   }
 })

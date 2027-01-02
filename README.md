@@ -91,8 +91,8 @@ Pulse makes no network calls and reads no files. CI fails any change that adds s
 
 - Claude Code reports the windows with each API response, so a session has none of its own before its first response. Until then a new session shows the windows that other sessions on this computer read, and says so.
 - Between turns the section shows the newest reading that any session on this computer has. When that reading is over 5 minutes old, a line says how old it is. Once a running turn has had a response, it shows the session's own reading.
-- The pace runs from the window's first reading on this computer, by any session, and shows once that reading is 10 minutes old. It is the account's pace, not one session's.
-- A reading with another reset time is another window: the next one after a reset, or another account's. A session never shows another account's window in place of its own. If sessions of two accounts run on one computer, each one's reading starts the shared window again, so the pace can stay at "pace after 10 min".
+- The pace runs from the window's first reading on this computer, by any session, and shows once that reading is 10 minutes old, or a day old for the 7-day window. It is the account's pace, not one session's.
+- A reading with another reset time is another window: the next one after a reset, or another account's. A session never shows another account's window in place of its own. If sessions of two accounts run on one computer, each one's reading starts the shared window again, so the pace can stay at "pace after 10 min" or "pace after 1 day".
 - A session that has ended a turn and reports no window, as one on an API key does, shows no Limits section.
 - The daily columns under the 7-day bar come from the same records as History, so they count only sessions on this computer that ran Pulse.
 

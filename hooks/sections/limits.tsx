@@ -7,9 +7,10 @@ import { FONT, HEX, SMALL_PX, TEXT_PX, THEME, esc, fitLabel, fmtMs, labelColW, l
 import { dayKey } from '../ledger'
 import type { Section } from './ui'
 
-/** A pace needs this much history, so one early turn does not project a false limit. */
-const PACE_MIN_MS = 10 * 60_000
 const HOUR = 3_600_000
+/** A pace needs this much history, so one early turn does not project a false limit. The 7-day window needs a whole day: an
+ * hour of work says nothing of a week with its nights in it. */
+const paceMinMs = (kind: string): number => (kind === 'seven_day' ? 24 * HOUR : 10 * 60_000)
 /** How long each known window runs, so a window with no reset time still has a bound for its warning. */
 const WINDOW_MS: Readonly<Record<string, number>> = { five_hour: 5 * HOUR, seven_day: 7 * 24 * HOUR }
 // The cells of a terminal Limits row before its bar.
@@ -22,7 +23,7 @@ type Pace = {
   label: string
   pct: number
   resetsInMs: number | null
-  /** Points of the window used per hour since the first reading; null until PACE_MIN_MS of history. */
+  /** Points of the window used per hour since the first reading; null until paceMinMs of history. */
   perHour: number | null
   /** Time to 100% at that pace, 0 once the window is full; null when the pace is flat or unknown. */
   fullInMs: number | null
@@ -88,7 +89,7 @@ const paceOf = (l: SessionRateLimit, start: LimitReading | undefined, now: numbe
   const resetsAt = l.resetsAt ? Date.parse(l.resetsAt) : Number.NaN
   const resetsInMs = Number.isFinite(resetsAt) ? Math.max(0, resetsAt - now) : null
   const span = start ? now - start.at : 0
-  const perHour = start && span >= PACE_MIN_MS ? Math.max(0, ((l.percentUsed - start.pct) / span) * HOUR) : null
+  const perHour = start && span >= paceMinMs(l.kind) ? Math.max(0, ((l.percentUsed - start.pct) / span) * HOUR) : null
   return {
     kind: l.kind,
     label: windowLabel(l.kind),
@@ -154,7 +155,7 @@ const limitRow = (p: Pace, y: number, w: number, labelW: number, barW: number): 
 const limitSvg = (w: number, p: Pace, labels: readonly string[], daily: Readonly<Record<string, number>>): string => {
   const spendH = 14
   const labelW = labelColW([...labels, DAILY], w)
-  const statW = 40
+  const statW = 44
   const barW = w - labelW - statW - 8
   const days = daySpends(p, daily)
   const hasSpend = days.some(d => d.usd > 0)
@@ -223,7 +224,7 @@ export const limits: Section = (ui, { m, usage, now, daily, account }) => {
           {ui.caption(
             // The bar above names the window.
             `${p.resetsInMs !== null ? `Resets in ${fmtMs(p.resetsInMs)}` : 'No reset time'}` +
-              (p.perHour !== null ? ` · +${p.perHour.toFixed(1)} pts/h` : ' · pace after 10 min') +
+              (p.perHour !== null ? ` · +${p.perHour.toFixed(1)} pts/h` : ` · pace after ${p.kind === 'seven_day' ? '1 day' : '10 min'}`) +
               (p.elapsed !== null ? ` · ${evenText(p)}` : ''),
           )}
         </ui.Box>

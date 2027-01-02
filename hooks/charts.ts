@@ -29,9 +29,10 @@ export const THEME = { ok: 'success', warn: 'warning', bad: 'error' } as const
 
 export const FONT = 'font-family="system-ui,-apple-system,Segoe UI,sans-serif"'
 
-// Chart text at the size of the captions around it, and its axis names one step smaller.
-export const TEXT_PX = 12
-export const SMALL_PX = 11
+// A chart is drawn a little wider than most panes and shrinks to fit, so these sizes come out near the 12px of the captions
+// around it, and its axis names one step smaller.
+export const TEXT_PX = 13
+export const SMALL_PX = 12
 
 /** The width of the widest of `texts` at TEXT_PX, at 0.6em a character (a tabular digit's width), so a column holds its longest entry. */
 export const textW = (texts: readonly string[], fontPx = TEXT_PX): number => Math.ceil(Math.max(0, ...texts.map(t => t.length)) * fontPx * 0.6)
@@ -50,7 +51,7 @@ export const meterHex = (value: number): string => (level(value) === 'ok' ? HEX.
 export const meterTheme = (value: number) => (level(value) === 'ok' ? 'suggestion' : THEME[level(value)])
 
 /** `label` cut to a label column `colW` wide, so it never runs under the bar beside it. */
-export const fitLabel = (label: string, colW: number): string => cut(label, Math.max(4, Math.floor((colW - 4) / 6.3)))
+export const fitLabel = (label: string, colW: number): string => cut(label, Math.max(4, Math.floor((colW - 4) / 6.8)))
 
 /** The corner radius of a bar 8px high: a bar narrower than its height keeps round ends and not a sliver's points. */
 export const barR = (width: number): string => Math.min(4, width / 2).toFixed(1)
