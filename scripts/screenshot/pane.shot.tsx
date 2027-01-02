@@ -3,6 +3,8 @@
 import { expect, test } from 'claude-code/testing'
 
 const DAY = 86_400_000
+// The picture's 416px at about 7.5px a column, as a docked pane in the desktop app has.
+const COLUMNS = 55
 const START = Date.UTC(2026, 10, 13, 14)
 
 test('screenshot session', async ($, on) => {
@@ -81,6 +83,8 @@ test('screenshot session', async ($, on) => {
     { tool: 'Glob', pattern: 'x', ms: 200 },
     { tool: 'Bash', command: 'git push', ms: 100, refuse: true },
   ]
+  // An empty conversation has nothing to compact.
+  const summary = { role: 'user' as const, text: 'summary', toolUses: [] }
   for (let turn = 1; turn <= 18; turn += 1) {
     state.now += turn === 9 ? 3_600_000 : 90_000
     await $.prompt.submit({ text: 'next step', wait: false, origin: { kind: 'composer' } })
@@ -119,7 +123,7 @@ test('screenshot session', async ($, on) => {
     state.context = Math.round(state.tokens / 10_000)
     state.five = Math.min(96, state.five + 2)
     state.seven = Math.min(96, state.seven + (turn % 4 === 0 ? 1 : 0))
-    if (turn === 11) await $.session.compact({ trigger: 'auto', messages: [] })
+    if (turn === 11) await $.session.compact({ trigger: 'auto', messages: [summary, summary] })
     const durationMs = 20_000 + (turn % 5) * 14_000 + (turn === 7 ? 160_000 : 0)
     await $.turn.complete({ answer: '', durationMs, isAborted: turn === 15, turnId: `t${turn}`, reason: turn === 15 ? 'aborted' : 'answer', usage: usage('claude-opus-5-5', 2_400) })
   }
@@ -129,10 +133,12 @@ test('screenshot session', async ($, on) => {
     component: 'Pane',
     requestId: 'pulse',
     surface: 'desktop',
-    props: { title: 'Pulse', isFocused: false, bodyColumns: 46, placement: 'dock', scroll: { offset: 0, bodyRows: 200 }, view: {} },
+    props: { title: 'Pulse', isFocused: false, bodyColumns: COLUMNS, placement: 'dock', scroll: { offset: 0, bodyRows: 200 }, view: {} },
   })
   expect(await ui.find({ type: 'Text', text: 'Slowest calls' })).toBeDefined()
-  console.log(`PULSE_SCREENSHOT ${JSON.stringify(await ui.drawn())}`)
+  // A surface module draws the Turns chart, and the pane's tree holds only its address, so its own tree goes beside it.
+  await ui.resize({ columns: COLUMNS, rows: 5, in: 'turns-pointer' })
+  console.log(`PULSE_SCREENSHOT ${JSON.stringify({ pane: await ui.drawn(), turns: await ui.drawn({ in: 'turns-pointer' }) })}`)
   await ui.unmount()
 })
 

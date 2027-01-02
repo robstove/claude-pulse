@@ -1,4 +1,4 @@
-import { FONT, HEX, fmtUsd, sparkline, svg } from '../charts'
+import { FONT, HEX, SMALL_PX, fmtUsd, sparkline, svg } from '../charts'
 import { budgetLevel, budgetPercent, fmtBudget } from '../budget'
 import { lastDays } from '../ledger'
 import { prefs } from '../state'
@@ -31,7 +31,7 @@ const historySvg = (w: number, days: readonly [string, number][], today: string,
   const lineY = (plotH - barH(budget)).toFixed(1)
   const line = budget > 0 && budget <= max ? `<line x1="0" x2="${w}" y1="${lineY}" y2="${lineY}" stroke="${HEX.warn}" stroke-dasharray="3 3"/>` : ''
   const name = (x: number, anchor: string, text: string) =>
-    `<text x="${x.toFixed(1)}" y="${h - 2}" text-anchor="${anchor}" fill="${HEX.muted}" font-size="10" ${FONT}>${text}</text>`
+    `<text x="${x.toFixed(1)}" y="${h - 2}" text-anchor="${anchor}" fill="${HEX.muted}" font-size="${SMALL_PX}" ${FONT}>${text}</text>`
   const names = days.length > 1 ? name(edge, 'start', dayLabel(days[0]?.[0] ?? '')) + name(w - edge, 'end', 'today') : ''
   return svg(w, h, bars.join('') + line + names)
 }

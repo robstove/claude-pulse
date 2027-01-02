@@ -1,7 +1,22 @@
 import type { Metrics, TurnRecord } from '../../types'
-import { FONT, HEX, esc, fmtMs, fmtUsd, plural, sparkline, svg } from '../charts'
+import { FONT, HEX, SMALL_PX, TEXT_PX, esc, fmtMs, fmtNum, fmtUsd, plural, sparkline, svg } from '../charts'
 import { cut, toolLabel } from '../label'
+import { pointerRows } from './turns-pointer'
+import type { TurnPoint } from './turns-pointer'
 import type { LiveStep, LiveTurn, Section, Ui } from './ui'
+
+const GUTTER = 34
+
+/** Where the turn columns stand in a chart `w` wide: one slot each, the newest at the right edge. The desktop's own drawing and the hover cards use it too. */
+const columnsOf = (w: number, count: number): { start: number; slot: number } => {
+  const slot = (w - GUTTER) / Math.max(count, 16)
+  return { start: w - count * slot, slot }
+}
+
+const timeHex = (t: { ms: number; isAborted: boolean }): string => (t.isAborted ? HEX.bad : t.ms >= 180_000 ? HEX.warn : HEX.accent)
+// Box colors take no opacity: the running turn's faded bar, and the stub of a turn with no cost.
+const LIVE_HEX = '#3f6ea5'
+const STUB_HEX = '#5a626b'
 
 /** Turn time over cost per turn on one x-axis, newest at the right; a turn of unknown cost draws a stub to keep the column. */
 const turnsSvg = (w: number, done: readonly TurnRecord[], live: LiveTurn | null): string => {
@@ -9,27 +24,26 @@ const turnsSvg = (w: number, done: readonly TurnRecord[], live: LiveTurn | null)
   const turns: readonly TurnRecord[] = live
     ? [...done, { ms: live.ms, inputTokens: 0, outputTokens: 0, costUsd: null, contextPct: null, toolCalls: live.toolCalls, isAborted: false, reason: '' }]
     : done
-  const gutter = 34
+  const gutter = GUTTER
   const timeH = 40
   const costH = 16
   const gap = 8
   const h = timeH + gap + costH
-  const label = (y: number, text: string) => `<text x="0" y="${y}" fill="${HEX.muted}" font-size="10" ${FONT}>${text}</text>`
+  const label = (y: number, text: string) => `<text x="0" y="${y}" fill="${HEX.muted}" font-size="${SMALL_PX}" ${FONT}>${text}</text>`
   // Each lane has its own baseline and its bars grow up from it, so no bar reads as a negative value.
   const rule = (y: number) => `<line x1="${gutter}" x2="${w}" y1="${y - 0.5}" y2="${y - 0.5}" stroke="${HEX.rule}"/>`
   const frame = label(timeH - 2, 'Time') + label(h - 2, 'Cost') + rule(timeH) + rule(h)
   if (turns.length === 0) {
-    return svg(w, h, frame + `<text x="${gutter}" y="${timeH - 8}" fill="${HEX.muted}" font-size="11" ${FONT}>No turns yet</text>`)
+    return svg(w, h, frame + `<text x="${gutter}" y="${timeH - 8}" fill="${HEX.muted}" font-size="${TEXT_PX}" ${FONT}>No turns yet</text>`)
   }
-  const plotW = w - gutter
-  const slot = plotW / Math.max(turns.length, 16)
+  const { start, slot } = columnsOf(w, turns.length)
   const bw = Math.max(3, Math.min(14, slot - 3))
   const maxMs = Math.max(1, ...turns.map(t => t.ms))
   const maxCost = Math.max(0, ...turns.map(t => t.costUsd ?? 0))
   const cols = turns.map((t, i) => {
-    const x = w - (turns.length - i) * slot + (slot - bw) / 2
+    const x = start + i * slot + (slot - bw) / 2
     const th = Math.max(2, (t.ms / maxMs) * (timeH - 4))
-    const timeFill = t.isAborted ? HEX.bad : t.ms >= 180_000 ? HEX.warn : HEX.accent
+    const timeFill = timeHex(t)
     const ch = t.costUsd === null || maxCost === 0 ? 2 : Math.max(2, (t.costUsd / maxCost) * costH)
     const costFill = t.costUsd === null ? HEX.track : HEX.cost
     const isLive = live !== null && i === turns.length - 1
@@ -40,6 +54,103 @@ const turnsSvg = (w: number, done: readonly TurnRecord[], live: LiveTurn | null)
     )
   })
   return svg(w, h, frame + cols.join(''))
+}
+
+const ENDS: Readonly<Record<string, string>> = { aborted: 'interrupted', error: 'API error', refusal: 'refused' }
+
+/** Each column of the chart, oldest first, as the desktop chart draws it and the hover cards tell it. */
+export const turnPoints = (m: Metrics, live: LiveTurn | null): TurnPoint[] => {
+  const first = m.mainTurns - m.turns.length + 1
+  const maxMs = Math.max(1, live?.ms ?? 0, ...m.turns.map(t => t.ms))
+  const maxUsd = Math.max(0, ...m.turns.map(t => t.costUsd ?? 0))
+  const points = m.turns.map((t, i) => ({
+    turn: first + i,
+    ms: t.ms,
+    usd: t.costUsd,
+    calls: t.toolCalls,
+    time: t.ms / maxMs,
+    timeColor: timeHex(t),
+    cost: t.costUsd === null || maxUsd === 0 ? 0 : t.costUsd / maxUsd,
+    costColor: t.costUsd === null ? STUB_HEX : HEX.cost,
+    details: [
+      t.costUsd === null ? fmtMs(t.ms) : `${fmtMs(t.ms)} · ${fmtUsd(t.costUsd)}`,
+      plural(t.toolCalls, 'call'),
+      `${fmtNum(t.inputTokens)} in · ${fmtNum(t.outputTokens)} out`,
+      ENDS[t.reason],
+    ].filter(d => d !== undefined),
+  }))
+  return live === null
+    ? points
+    : [
+        ...points,
+        {
+          turn: m.mainTurns + 1,
+          ms: live.ms,
+          usd: null,
+          calls: live.toolCalls,
+          time: live.ms / maxMs,
+          timeColor: LIVE_HEX,
+          cost: 0,
+          costColor: STUB_HEX,
+          details: [`running ${wholeSeconds(live.ms)}`, plural(live.toolCalls, 'call')],
+        },
+      ]
+}
+
+const CARD_COLUMNS = 26
+
+/** The chart of time and cost per turn. On desktop a surface module draws it and follows the pointer; VS Code, which runs none, gets a card per column. */
+const turnsChart = (ui: Ui, m: Metrics, live: LiveTurn | null) => {
+  const { Box, Text, Client } = ui
+  const chart = ui.chart(turnsSvg(ui.px, m.turns, live), `Turn time and cost, last ${fmtMs(m.lastTurnMs)}`)
+  const points = turnPoints(m, live)
+  if (points.length === 0) return chart
+  const { start, slot } = columnsOf(ui.px, points.length)
+  if (Client)
+    return (
+      <Client
+        key="turns-pointer"
+        module="./turns-pointer.tsx"
+        props={{ points, gutter: GUTTER / ui.px, start: start / ui.px, slot: slot / ui.px, columns: ui.columns }}
+        width="100%"
+        height={pointerRows(ui.columns)}
+      />
+    )
+  if (!ui.hasHoverCards) return chart
+  return (
+    <Box flexDirection="column">
+      {chart}
+      <Box position="absolute" top={0} left={0} right={0} bottom={0} flexDirection="row">
+        {/* A percentage width must be whole, so the columns share the row by the chart's own measures instead. */}
+        <Box flexGrow={start} />
+        {points.map((p, i) => (
+          <Box key={`turn-${p.turn}`} flexGrow={slot} height="100%">
+            <Box
+              position="absolute"
+              top={0.5}
+              {...(i < points.length / 2 ? { left: 1.5 } : { right: 1.5 })}
+              width={CARD_COLUMNS}
+              display="none"
+              hover={{ display: 'flex' }}
+              flexDirection="column"
+              borderStyle="round"
+              backgroundColor="userMessageBackground"
+              paddingX={1}
+            >
+              <Text size="caption" weight="semibold">
+                {`Turn ${p.turn}`}
+              </Text>
+              {p.details.map(d => (
+                <Text size="caption" tabular>
+                  {d}
+                </Text>
+              ))}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  )
 }
 
 /** One line on model requests: per turn, first-token time, stream speed, effort, server tools, and cut-off replies. */
@@ -161,9 +272,9 @@ export const stripSvg = (w: number, live: LiveTurn, idleText?: string): string =
       current +
       closed.join('') +
       dot +
-      `<text x="14" y="${dotY + 4}" fill="${color}" font-size="11" font-weight="600" ${FONT}>${esc(now)}</text>` +
+      `<text x="14" y="${dotY + 4}" fill="${color}" font-size="${TEXT_PX}" font-weight="600" ${FONT}>${esc(now)}</text>` +
       (live.steps.length > 0 || !idle
-        ? `<text x="${w}" y="${dotY + 4}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>${esc(counts)}</text>`
+        ? `<text x="${w}" y="${dotY + 4}" text-anchor="end" fill="${HEX.muted}" font-size="${TEXT_PX}" font-variant-numeric="tabular-nums" ${FONT}>${esc(counts)}</text>`
         : ''),
   )
 }
@@ -230,7 +341,7 @@ export const turns: Section = (ui, { m, live, lastTurn }) => {
       liveStrip(ui, live, lastTurn, m),
       toolTimeLine(ui, live, lastTurn),
       ui.Svg ? (
-        ui.chart(turnsSvg(ui.px, m.turns, live), `Turn time and cost, last ${fmtMs(m.lastTurnMs)}`)
+        turnsChart(ui, m, live)
       ) : (
         <Text color="suggestion">{sparkline([...m.turns.map(t => t.ms), ...(live ? [live.ms] : [])].slice(-ui.cells)) || 'No turns yet'}</Text>
       ),

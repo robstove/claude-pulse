@@ -3,13 +3,14 @@ import type { SessionRateLimit } from 'claude-code'
 import type { LimitReading } from '../../types'
 import { shownLimits } from '../account'
 import type { ShownLimit } from '../account'
-import { FONT, HEX, THEME, esc, fmtMs, labelColW, level, svg } from '../charts'
+import { FONT, HEX, SMALL_PX, TEXT_PX, THEME, esc, fitLabel, fmtMs, labelColW, level, meterHex, meterTheme, svg } from '../charts'
 import { dayKey } from '../ledger'
 import type { Section } from './ui'
 
-/** A pace needs this much history, so one early turn does not project a false limit. */
-const PACE_MIN_MS = 10 * 60_000
 const HOUR = 3_600_000
+/** A pace needs this much history, so one early turn does not project a false limit. The 7-day window needs a whole day: an
+ * hour of work says nothing of a week with its nights in it. */
+const paceMinMs = (kind: string): number => (kind === 'seven_day' ? 24 * HOUR : 10 * 60_000)
 /** How long each known window runs, so a window with no reset time still has a bound for its warning. */
 const WINDOW_MS: Readonly<Record<string, number>> = { five_hour: 5 * HOUR, seven_day: 7 * 24 * HOUR }
 // The cells of a terminal Limits row before its bar.
@@ -22,7 +23,7 @@ type Pace = {
   label: string
   pct: number
   resetsInMs: number | null
-  /** Points of the window used per hour since the first reading; null until PACE_MIN_MS of history. */
+  /** Points of the window used per hour since the first reading; null until paceMinMs of history. */
   perHour: number | null
   /** Time to 100% at that pace, 0 once the window is full; null when the pace is flat or unknown. */
   fullInMs: number | null
@@ -88,7 +89,7 @@ const paceOf = (l: SessionRateLimit, start: LimitReading | undefined, now: numbe
   const resetsAt = l.resetsAt ? Date.parse(l.resetsAt) : Number.NaN
   const resetsInMs = Number.isFinite(resetsAt) ? Math.max(0, resetsAt - now) : null
   const span = start ? now - start.at : 0
-  const perHour = start && span >= PACE_MIN_MS ? Math.max(0, ((l.percentUsed - start.pct) / span) * HOUR) : null
+  const perHour = start && span >= paceMinMs(l.kind) ? Math.max(0, ((l.percentUsed - start.pct) / span) * HOUR) : null
   return {
     kind: l.kind,
     label: windowLabel(l.kind),
@@ -111,7 +112,7 @@ const spendRow = (days: readonly DaySpend[], y: number, w: number, labelW: numbe
   const max = Math.max(...days.map(d => d.usd))
   const total = days.reduce((s, d) => s + d.usd, 0)
   const text = (x: number, anchor: string, body: string) =>
-    `<text x="${x}" y="${y + h - 3}" text-anchor="${anchor}" fill="${HEX.muted}" font-size="10" font-variant-numeric="tabular-nums" ${FONT}>${body}</text>`
+    `<text x="${x}" y="${y + h - 3}" text-anchor="${anchor}" fill="${HEX.muted}" font-size="${SMALL_PX}" font-variant-numeric="tabular-nums" ${FONT}>${body}</text>`
   return text(0, 'start', DAILY) + text(w, 'end', esc(fmtTotal(total))) + days
     .filter(d => d.usd > 0)
     .map(d => {
@@ -126,19 +127,14 @@ const spendRow = (days: readonly DaySpend[], y: number, w: number, labelW: numbe
 const ROW_H = 20
 const DAILY = 'Per day'
 
-// A window inside its budget is blue, because green in the pane means a turn runs; amber and red keep their warning meaning.
-const isCalm = (p: Pace): boolean => level(p.pct) === 'ok'
-const fillHex = (p: Pace): string => (isCalm(p) ? HEX.calm : HEX[level(p.pct)])
-const fillTheme = (p: Pace) => (isCalm(p) ? 'suggestion' : THEME[level(p.pct)])
-
 /** One window's bar: the fill, the pace line to where the window reaches by its reset, the day or hour ticks, now, and the percent. */
 const limitRow = (p: Pace, y: number, w: number, labelW: number, barW: number): string => {
-  const fill = fillHex(p)
+  const fill = meterHex(p.pct)
   const fw = (Math.min(100, p.pct) / 100) * barW
   const ahead = p.atResetPct !== null ? (Math.min(100, p.atResetPct) / 100) * barW : fw
   const reach = p.atResetPct !== null && p.atResetPct >= 100 ? HEX.bad : fill
   return (
-    `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="11" ${FONT}>${esc(p.label)}</text>` +
+    `<text x="0" y="${y + 14}" fill="${HEX.muted}" font-size="${TEXT_PX}" ${FONT}>${esc(fitLabel(p.label, labelW))}</text>` +
     `<rect x="${labelW}" y="${y + 6}" width="${barW}" height="8" rx="4" fill="${HEX.track}"/>` +
     // The projection is a thin line from the fill's end, so it never reads as used capacity; the fill drawn after covers its start.
     (ahead > fw
@@ -146,29 +142,24 @@ const limitRow = (p: Pace, y: number, w: number, labelW: number, barW: number): 
       : '') +
     `<rect x="${labelW}" y="${y + 6}" width="${Math.max(fw, p.pct > 0 ? 8 : 0).toFixed(1)}" height="8" rx="4" fill="${fill}"/>` +
     p.ticks.map(t => `<rect x="${(labelW + t * barW - 0.5).toFixed(1)}" y="${y + 4}" width="1" height="12" fill="${HEX.rule}"/>`).join('') +
+    // On a whole pixel, so the chart is a new picture only when the marker moves a pixel.
     (p.elapsed !== null
-      ? `<rect x="${(labelW + p.elapsed * barW - 1).toFixed(1)}" y="${y + 2}" width="2" height="16" rx="1" fill="${HEX.accent}"/>`
+      ? `<rect x="${Math.round(labelW + p.elapsed * barW - 1)}" y="${y + 2}" width="2" height="16" rx="1" fill="${HEX.accent}"/>`
       : '') +
-    `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="11" font-variant-numeric="tabular-nums" ${FONT}>${p.pct}%</text>`
+    `<text x="${w}" y="${y + 14}" text-anchor="end" fill="${HEX.muted}" font-size="${TEXT_PX}" font-variant-numeric="tabular-nums" ${FONT}>${p.pct}%</text>`
   )
 }
 
-/** One row per window: the fill in its level color, a thin line to where the pace reaches by the reset, a tick at each
+/** One window's chart, its label column fit to every window's `labels`: the fill in its level color, a thin line to where the pace reaches by the reset, a tick at each
  * day or hour start, and a marker at now: a fill past the marker uses the window faster than an even spread. */
-const limitsSvg = (w: number, paces: readonly Pace[], daily: Readonly<Record<string, number>>): string => {
+const limitSvg = (w: number, p: Pace, labels: readonly string[], daily: Readonly<Record<string, number>>): string => {
   const spendH = 14
-  const labelW = labelColW([...paces.map(p => p.label), DAILY], w)
-  const statW = 40
+  const labelW = labelColW([...labels, DAILY], w)
+  const statW = 44
   const barW = w - labelW - statW - 8
-  let y = 0
-  const rows = paces.map(p => {
-    const top = y
-    const days = daySpends(p, daily)
-    const hasSpend = days.some(d => d.usd > 0)
-    y += ROW_H + (hasSpend ? spendH : 0)
-    return limitRow(p, top, w, labelW, barW) + (hasSpend ? spendRow(days, top + ROW_H, w, labelW, barW, spendH) : '')
-  })
-  return svg(w, Math.max(ROW_H, y), rows.join(''))
+  const days = daySpends(p, daily)
+  const hasSpend = days.some(d => d.usd > 0)
+  return svg(w, ROW_H + (hasSpend ? spendH : 0), limitRow(p, 0, w, labelW, barW) + (hasSpend ? spendRow(days, ROW_H, w, labelW, barW, spendH) : ''))
 }
 
 /** A terminal row under a bar: a tick at each day or hour start and a caret at now, or null with neither. */
@@ -212,36 +203,33 @@ export const limits: Section = (ui, { m, usage, now, daily, account }) => {
       {top}% at most
     </Text>
   )
+  const labels = paces.map(p => p.label)
+  // The label and the bar together fill `cells`, so a terminal row does not wrap.
+  const width = Math.max(LABEL, ui.cells - LABEL)
   return ui.section('Limits', meta, [
-    ui.Svg ? (
-      ui.chart(limitsSvg(ui.px, paces, daily), `Rate limits: ${paces.map(p => `${p.label} ${p.pct}%`).join(', ')}`)
-    ) : (
-      <ui.Box flexDirection="column">
-        {paces.map(p => {
-          // The label and the bar together fill `cells`, so the row does not wrap.
-          const width = Math.max(LABEL, ui.cells - LABEL)
-          const marks = termMarks(p, width)
-          return (
-            <ui.Box flexDirection="column">
-              <Text>
-                <Text dimColor>{p.label.slice(0, LABEL - 1).padEnd(LABEL)}</Text>
-                {ui.termBar(p.pct / 100, fillTheme(p), width)}
-              </Text>
-              {marks !== null && <Text dimColor>{marks}</Text>}
-            </ui.Box>
-          )
-        })}
-      </ui.Box>
-    ),
-    <ui.Box flexDirection="column">
-      {paces.map(p =>
-        ui.caption(
-          `${p.label}: ${p.resetsInMs !== null ? `resets in ${fmtMs(p.resetsInMs)}` : 'no reset time'}` +
-            (p.perHour !== null ? ` · +${p.perHour.toFixed(1)} pts/h` : ' · pace after 10 min') +
-            (p.elapsed !== null ? ` · ${evenText(p)}` : ''),
-        ),
-      )}
-    </ui.Box>,
+    // Each window's line stands under its own bar, so the two read as one.
+    ...paces.map(p => {
+      const marks = ui.Svg ? null : termMarks(p, width)
+      return (
+        <ui.Box flexDirection="column">
+          {ui.Svg ? (
+            ui.chart(limitSvg(ui.px, p, labels, daily), `Rate limits: ${p.label} ${p.pct}%`)
+          ) : (
+            <Text>
+              <Text dimColor>{p.label.slice(0, LABEL - 1).padEnd(LABEL)}</Text>
+              {ui.termBar(p.pct / 100, meterTheme(p.pct), width)}
+            </Text>
+          )}
+          {marks !== null && <Text dimColor>{marks}</Text>}
+          {ui.caption(
+            // The bar above names the window.
+            `${p.resetsInMs !== null ? `Resets in ${fmtMs(p.resetsInMs)}` : 'No reset time'}` +
+              (p.perHour !== null ? ` · +${p.perHour.toFixed(1)} pts/h` : ` · pace after ${p.kind === 'seven_day' ? '1 day' : '10 min'}`) +
+              (p.elapsed !== null ? ` · ${evenText(p)}` : ''),
+          )}
+        </ui.Box>
+      )
+    }),
     note !== null && ui.caption(note),
   ])
 }

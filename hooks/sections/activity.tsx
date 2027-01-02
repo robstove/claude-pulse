@@ -31,7 +31,9 @@ export const activity: Section = (ui, { m }) => {
   const away = m.awayMs < 3_600_000 ? `${Math.max(1, Math.round(m.awayMs / 60_000))} min` : fmtMs(m.awayMs)
   return ui.section('Activity', timed ? `Claude ${share}% · you ${100 - share}%` : 'no turn ended yet', [
     timed && (ui.Svg ? ui.chart(stackSvg(ui.px, parts), `Claude worked ${share}% of active time`) : ui.termBar(share / 100, 'suggestion')),
-    ui.caption(`${plural(m.prompts, 'prompt')}${cmdCount > 0 ? ` · ${plural(cmdCount, 'command')}: ${listed}` : ''}`),
-    m.awayMs > 0 && ui.caption(`${away} away, not counted: a gap between turns counts for 30 min at most.`),
+    <ui.Box flexDirection="column">
+      {ui.caption(`${plural(m.prompts, 'prompt')}${cmdCount > 0 ? ` · ${plural(cmdCount, 'command')}: ${listed}` : ''}`)}
+      {m.awayMs > 0 && ui.caption(`${away} away, not counted: a gap between turns counts for 30 min at most.`)}
+    </ui.Box>,
   ])
 }

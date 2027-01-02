@@ -1,5 +1,5 @@
 import type { Compaction, Metrics, TurnRecord } from '../../types'
-import { FONT, HEX, THEME, fmtNum, level, svg } from '../charts'
+import { FONT, HEX, SMALL_PX, THEME, fmtNum, level, meterHex, meterTheme, svg } from '../charts'
 import { levels } from '../state'
 import { stillWhenReduced, sweepCss } from './turns'
 import type { Section } from './ui'
@@ -7,7 +7,7 @@ import type { Section } from './ui'
 /** A thin gauge filled to `pct` in its status color, with ticks at the warn and bad thresholds. */
 const gaugeSvg = (w: number, pct: number): string => {
   const h = 8
-  const fill = HEX[level(pct)]
+  const fill = meterHex(pct)
   const fw = (Math.max(0, Math.min(100, pct)) * w) / 100
   const ticks = [levels.warnAt, levels.alertAt].map(t => `<rect x="${((t * w) / 100).toFixed(1)}" width="1" height="${h}" fill="${HEX.rule}"/>`)
   return svg(
@@ -49,7 +49,7 @@ const contextSvg = (w: number, turns: readonly TurnRecord[], firstTurn: number, 
     `<line x1="${gutter}" x2="${w}" y1="${y(pct).toFixed(1)}" y2="${y(pct).toFixed(1)}" stroke="${HEX.rule}" stroke-dasharray="2 3"/>`
   const pts = turns.map((t, i) => (t.contextPct === null ? null : `${cx(i).toFixed(1)},${y(t.contextPct).toFixed(1)}`)).filter(p => p !== null)
   const dots = turns.map((t, i) =>
-    t.contextPct === null ? '' : `<circle cx="${cx(i).toFixed(1)}" cy="${y(t.contextPct).toFixed(1)}" r="1.8" fill="${HEX[level(t.contextPct)]}"/>`,
+    t.contextPct === null ? '' : `<circle cx="${cx(i).toFixed(1)}" cy="${y(t.contextPct).toFixed(1)}" r="1.8" fill="${level(t.contextPct) === 'ok' ? HEX.accent : HEX[level(t.contextPct)]}"/>`,
   )
   // A compaction after turn N draws between turn N and turn N + 1.
   const marks = compactions
@@ -61,7 +61,7 @@ const contextSvg = (w: number, turns: readonly TurnRecord[], firstTurn: number, 
   return svg(
     w,
     h,
-    `<text x="0" y="${h - 2}" fill="${HEX.muted}" font-size="10" ${FONT}>Fill</text>` +
+    `<text x="0" y="${h - 2}" fill="${HEX.muted}" font-size="${SMALL_PX}" ${FONT}>Fill</text>` +
       guide(levels.warnAt) +
       guide(levels.alertAt) +
       marks.join('') +
@@ -140,7 +140,7 @@ export const context: Section = (ui, { m, usage, live, compactAt, compactingMs }
     [
       ui.Svg
         ? ui.chart(gaugeSvg(ui.px, pct), shown === undefined ? 'Context fill not known yet' : `Context ${mark === '' ? '' : 'about '}${pct}% full`)
-        : ui.termBar(pct / 100, shown === undefined ? 'suggestion' : THEME[lvl]),
+        : ui.termBar(pct / 100, shown === undefined ? 'suggestion' : meterTheme(pct)),
       ui.Svg && m.turns.some(t => t.contextPct !== null)
         ? ui.chart(contextSvg(ui.px, m.turns, firstTurn, m.compactions, live !== null), 'Context fill per turn')
         : null,

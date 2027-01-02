@@ -1,13 +1,17 @@
-import type { BoxProps, ElementConstructor, RenderElement, SessionUsage, SvgProps, TextProps } from 'claude-code'
+import type { BoxProps, ClientProps, ElementConstructor, RenderElement, SessionUsage, SvgProps, TextProps } from 'claude-code'
 
 import type { AccountLimits, Metrics } from '../../types'
-import { blockBar } from '../charts'
+import { blockBar, plural, svgSize } from '../charts'
 
 /** The elements of the surface that draws the pane; Svg only where the surface draws charts. */
 export type Kit = {
   Box: ElementConstructor<BoxProps>
   Text: ElementConstructor<TextProps>
   Svg?: ElementConstructor<SvgProps>
+  /** Only on desktop, the one surface with charts whose regions hear the pointer. */
+  Client?: ElementConstructor<ClientProps>
+  /** Whether a chart gets hover cards: where there is a pointer but no Client to hear it. */
+  hasHoverCards?: boolean
 }
 
 /** A step of the running turn in ms from its start; `toMs` is null while it runs. */
@@ -52,6 +56,8 @@ type Body = RenderElement | (RenderElement | null | false)[]
 export type Ui = Kit & {
   /** The chart width in pixels. */
   px: number
+  /** The pane body's width in cells. */
+  columns: number
   /** The bar width in terminal cells. */
   cells: number
   section: (title: string, meta: RenderElement | string, body: Body) => RenderElement
@@ -60,23 +66,34 @@ export type Ui = Kit & {
   termBar: (frac: number, color: string, width?: number) => RenderElement
   /** A small line of text, dim unless it has a color. */
   caption: (text: string, color?: TextProps['color']) => RenderElement
+  /** A caption that says how many entries a list leaves out; false when it shows all of them. */
+  more: (total: number, shown: number, one: string) => RenderElement | false
 }
 
 /** One part of the pane, drawn from the figures; null or false when it has nothing to show. */
 export type Section = (ui: Ui, d: PaneData) => RenderElement | null | false
 
-// A chart scales to its slot's width, so drawing near that width keeps its text near its own size. The desktop app's columns
-// measured 7px to 9px each across pane widths; 8 keeps the scale within about an eighth of 1 either way.
+// A chart shrinks to its slot and never grows, so it is drawn at least as wide as the slot: a narrower one stops short of the
+// right edge. A column is as wide as the desktop app's code font, about 7.4px at its usual size, and a larger font up to 8px
+// still fills the slot. The slot can be a part of a column wider than its whole columns, so the chart has one more.
 const PX_PER_CELL = 8
 
-export const makeUi = ({ Box, Text, Svg }: Kit, columns: number): Ui => {
-  const px = Math.max(220, Math.min(2_000, Math.floor(columns * PX_PER_CELL)))
+export const makeUi = ({ Box, Text, Svg, Client, hasHoverCards }: Kit, columns: number): Ui => {
+  const px = Math.max(220, Math.min(2_000, (columns + 1) * PX_PER_CELL))
   const cells = Math.max(16, columns - 2)
+  const caption: Ui['caption'] = (text, color) => (
+    <Text size="caption" dimColor={color === undefined} color={color} tabular>
+      {text}
+    </Text>
+  )
   return {
     Box,
     Text,
     Svg,
+    Client,
+    hasHoverCards,
     px,
+    columns,
     cells,
     section: (title, meta, body) => (
       <Box flexDirection="column" gap="xs">
@@ -97,7 +114,9 @@ export const makeUi = ({ Box, Text, Svg }: Kit, columns: number): Ui => {
     ),
     // An image with no size props fills its slot's width at the markup's aspect, so its height follows. An interactive frame
     // cannot: with no height it stands 150px tall, and with one the drawing keeps its own scale, centered in a wider slot.
-    chart: (source, alt) => (Svg ? <Svg source={source} alt={alt} /> : null),
+    // A chart that changed is a new image, which has no height until it loads unless it is given one. Without it the pane got shorter
+    // on each redraw, and the desktop app pulled a pane scrolled down back up.
+    chart: (source, alt) => (Svg ? <Svg source={source} alt={alt} {...svgSize(source)} /> : null),
     termBar: (frac, color, width = cells) => {
       const [filled, empty] = blockBar(frac, width)
       return (
@@ -107,10 +126,7 @@ export const makeUi = ({ Box, Text, Svg }: Kit, columns: number): Ui => {
         </Text>
       )
     },
-    caption: (text, color) => (
-      <Text size="caption" dimColor={color === undefined} color={color} tabular>
-        {text}
-      </Text>
-    ),
+    caption,
+    more: (total, shown, one) => total > shown && caption(`and ${plural(total - shown, `more ${one}`)}`),
   }
 }
